@@ -47,10 +47,10 @@ async function open(file) {
   await choose(path.resolve(file))
   await page.getByRole('button',{name:'Mở tệp',exact:true}).click()
   await page.locator('.top-book span').getByText(path.basename(file),{exact:true}).waitFor()
-  if(file.endsWith('.pdf')) await page.locator('.pdf-paper[aria-busy="false"]').waitFor()
+  if(file.endsWith('.pdf')) await page.locator('[data-pdf-page="1"] .pdf-paper[aria-busy="false"]').waitFor()
 }
 async function selectPdf(which) {
-  await page.locator('.textLayer').evaluate((layer,{which,first,second})=>{
+  await page.locator('[data-pdf-page="1"] .textLayer').evaluate((layer,{which,first,second})=>{
     const spans=Array.from(layer.querySelectorAll('span[role="presentation"]'))
     const a=spans.find(s=>s.textContent.startsWith(first)).firstChild
     const b=spans.find(s=>s.textContent.startsWith('the line.')).firstChild
@@ -79,7 +79,7 @@ async function clickInk(which) {
   await page.locator('.thread-panel').waitFor()
 }
 async function assertInk() {
-  const counts=await page.locator('.pdf-paper canvas').evaluate(canvas=>{
+  const counts=await page.locator('[data-pdf-page="1"] .pdf-paper canvas').evaluate(canvas=>{
     const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)
     const counts=[0,0,0]
     for(let i=0;i<data.length;i+=4) {
@@ -101,6 +101,12 @@ try {
   if(evidence) await mkdir(evidence,{recursive:true})
   await launch('a')
   await open('fixtures/reading.pdf')
+  await page.hover('.reading-area')
+  await page.mouse.wheel(0,1050)
+  await page.locator('.page-number').getByText('2 / 2').waitFor()
+  await page.locator('[data-pdf-page="2"] .textLayer').getByText('Appendix').waitFor()
+  await page.getByTitle('Trang trước').click()
+  await page.locator('.page-number').getByText('1 / 2').waitFor()
   await page.getByRole('button',{name:/Appendix/}).click()
   await page.locator('.page-number').getByText('2 / 2').waitFor()
   await page.getByRole('button',{name:'Trang',exact:true}).click()
@@ -138,7 +144,7 @@ try {
   assert.equal(await page.locator('.bubble img').evaluate(img=>img.naturalWidth),1)
   await page.locator('.reply-context').getByText('Ghi chú đầu',{exact:true}).waitFor()
   await page.getByTitle('Phóng to').click()
-  await page.locator('.pdf-paper[aria-busy="false"]').waitFor()
+  await page.locator('[data-pdf-page="1"] .pdf-paper[aria-busy="false"]').waitFor()
   await assertInk()
   if(evidence) await page.screenshot({path:path.join(evidence,'pdf-notes.png')})
   await choose(archive,'save')
@@ -147,7 +153,7 @@ try {
   await app.close()
   await launch('a')
   await page.locator('.recent-welcome').getByRole('button',{name:'reading.pdf'}).click()
-  await page.locator('.pdf-paper[aria-busy="false"]').waitFor()
+  await page.locator('[data-pdf-page="1"] .pdf-paper[aria-busy="false"]').waitFor()
   await page.getByRole('button',{name:'115%',exact:true}).waitFor()
   await assertInk()
   await clickInk(1)
@@ -169,6 +175,21 @@ try {
   await clickInk(1)
   assert.equal(await page.locator('.message').count(),2)
   assert.equal((await readdir(path.join(root,'b','images'))).length,1)
+  const deleteParent=page.locator('.message').filter({has:page.locator('.bubble > div:not(.reply-context)').getByText('Ghi chú đầu',{exact:true})}).getByRole('button',{name:'Xóa',exact:true})
+  await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:0})})
+  await deleteParent.click()
+  await deleteParent.waitFor()
+  assert.equal(await page.locator('.message').count(),2)
+  await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1})})
+  await deleteParent.click()
+  await deleteParent.waitFor({state:'detached'})
+  assert.equal(await page.locator('.message').count(),1)
+  assert.equal(await page.locator('.reply-context').count(),0)
+  await page.getByRole('button',{name:'Xóa',exact:true}).click()
+  await page.locator('.thread-panel').waitFor({state:'detached'})
+  assert.equal((await readdir(path.join(root,'b','images'))).length,0)
+  assert.equal(await page.locator('[data-pdf-page="1"] .pdf-thread-buttons button').count(),1)
+
   await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1})})
   await open(revised)
   await choose(archive)
@@ -181,7 +202,7 @@ try {
   await page.getByText(/luồng cần chọn lại vị trí/).waitFor()
   await page.getByRole('button',{name:'Luồng 1',exact:true}).click()
   await page.getByRole('button',{name:'Chọn lại vị trí',exact:true}).click()
-  await page.locator('.textLayer').evaluate(layer=>{
+  await page.locator('[data-pdf-page="1"] .textLayer').evaluate(layer=>{
     const text=Array.from(layer.querySelectorAll('span[role="presentation"]')).find(span=>span.textContent.startsWith('A different')).firstChild
     const range=document.createRange()
     range.setStart(text,0)
@@ -195,7 +216,7 @@ try {
   await page.getByText('Phản hồi có ảnh',{exact:true}).waitFor()
   await open('fixtures/no-text.pdf')
   await page.getByText(/Cần OCR/).waitFor()
-  assert.deepEqual(await page.locator('.pdf-paper canvas').evaluate(canvas=>
+  assert.deepEqual(await page.locator('[data-pdf-page="1"] .pdf-paper canvas').evaluate(canvas=>
     Array.from(canvas.getContext('2d').getImageData(100,330,1,1).data)),[103,92,71,255])
   await open('fixtures/reading.md')
   await page.locator('.navigation').getByRole('button',{name:'Appendix',exact:true}).click()
@@ -212,7 +233,18 @@ try {
   assert.equal(await page.evaluate(()=>CSS.highlights.get('margin-0').size),1)
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(900,750))
   assert.equal(await page.evaluate(()=>CSS.highlights.get('margin-0').size),1)
-  console.log('PASS Electron: outline, thumbnails, translation pending/success/error, both PDF colors/clicks, reply/image, zoom/restart, transfer and duplicate import, automatic and manual edition reattachment, scan warning and Markdown resize.')
+  await open('fixtures/reading.pdf')
+  await page.getByTitle('Trang sau').click()
+  await page.locator('.page-number').getByText('2 / 2').waitFor()
+  await page.locator('.reading-area').evaluate(root=>{root.scrollTop+=35})
+  const beforeRestart=await page.locator('.reading-area').evaluate(root=>root.scrollTop)
+  await app.close()
+  await launch('b')
+  await page.locator('.recent-welcome').getByRole('button',{name:'reading.pdf'}).click()
+  await page.locator('.page-number').getByText('2 / 2').waitFor()
+  await page.locator('[data-pdf-page="2"] .pdf-paper[aria-busy="false"]').waitFor()
+  assert.equal(await page.locator('.reading-area').evaluate(root=>root.scrollTop),beforeRestart)
+  console.log('PASS Electron: continuous PDF scrolling and restoration, note deletion and attachment cleanup, outline, thumbnails, translation pending/success/error, both PDF colors/clicks, reply/image, zoom/restart, transfer and duplicate import, automatic and manual edition reattachment, scan warning and Markdown resize.')
 } finally {
   await app?.close().catch(()=>{})
   await new Promise(resolve=>server.close(resolve))

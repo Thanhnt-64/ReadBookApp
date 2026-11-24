@@ -14,6 +14,7 @@ export interface MarginApi {
   position(id:string, position:Book['position']):Promise<void>
   flushPosition(id:string, position:Book['position']):boolean
   save(input:{id:string; thread?:string; anchor?:Anchor; parent?:string; body:string; image?:string}):Promise<Thread>
+  deleteMessage(id:string,thread:string,message:string):Promise<{deleted:false}|{deleted:true;thread:Thread|null}>
   image():Promise<Draft|null>
   translate(text:string):Promise<string>
   exportNotes(id:string):Promise<boolean>

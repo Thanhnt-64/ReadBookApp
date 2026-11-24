@@ -1,9 +1,9 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowDownToLine,ArrowUpFromLine,BookOpen,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,MessageCircle,Minus,PanelLeft,Plus,Send,X} from 'lucide-react'
+import {ArrowDownToLine,ArrowUpFromLine,BookOpen,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,MessageCircle,Minus,PanelLeft,Plus,Send,Trash2,X} from 'lucide-react'
 import type {PDFDocumentProxy} from 'pdfjs-dist'
 import {openPdf} from './pdf'
-import {findPdfAnchor,MdReader,messageOf,outline,PdfReader,Thumbnail,type Heading} from './reader'
+import {findPdfAnchor,MdReader,messageOf,outline,PdfDocument,pdfPageSizes,Thumbnail,type Heading,type PdfPageSize} from './reader'
 import {interval,nextColor,rangeAt,sameAnchor,uniqueMatches} from './text'
 import type {Anchor,Book,Draft,Thread} from './types'
 import './style.css'
@@ -16,6 +16,7 @@ const date=(value:string)=>new Intl.DateTimeFormat('vi-VN',{dateStyle:'medium',t
 function App() {
   const [book,setBook]=useState<Book|null>(null)
   const [pdf,setPdf]=useState<PDFDocumentProxy|null>(null)
+  const [pdfSizes,setPdfSizes]=useState<PdfPageSize[]>([])
   const [source,setSource]=useState('')
   const [headings,setHeadings]=useState<Heading[]>([])
   const [recent,setRecent]=useState<{id:string;name:string}[]>([])
@@ -101,9 +102,11 @@ function App() {
       const next=await api().open(id)
       if (!next) return
       let doc:PDFDocumentProxy|null=null
+      let sizes:PdfPageSize[]=[]
       if (next.kind==='pdf') {
         loading=openPdf(next.data)
         doc=await loading.promise
+        sizes=await pdfPageSizes(doc)
       }
       await flushPosition()
       if (pdfRef.current) void pdfRef.current.destroy().catch(()=>{})
@@ -112,7 +115,7 @@ function App() {
       restore.current=next.position
       setPage(cap(next.position.page,1,doc?.numPages ?? 1));setZoom(next.position.zoom)
       setHeadings([]);setThreads(next.threads);closeNotes();clearSelection();setTab('toc')
-      setPdf(doc);setSource(doc?'':new TextDecoder().decode(next.data));setBook(next)
+      setPdf(doc);setPdfSizes(sizes);setSource(doc?'':new TextDecoder().decode(next.data));setBook(next)
       if(doc) void outline(doc).then(items=>{if(bookRef.current===next)setHeadings(items)}).catch(()=>{})
       refresh()
     } catch(error) {
@@ -121,27 +124,53 @@ function App() {
     } finally {setBusy(false)}
   }
 
+  function pdfViewportTop(view:HTMLDivElement) {
+    return view.getBoundingClientRect().top+parseFloat(getComputedStyle(view).paddingTop)
+  }
+
+  function pdfPosition(view:HTMLDivElement) {
+    const slots=view.querySelector('.pdf-document')?.children
+    if (!slots?.length) return null
+    const top=pdfViewportTop(view)
+    let first=0, last=slots.length-1
+    while(first<last) {
+      const middle=Math.ceil((first+last)/2)
+      if(slots[middle].getBoundingClientRect().top<=top+1)first=middle
+      else last=middle-1
+    }
+    return {page:first+1,scroll:Math.max(0,top-slots[first].getBoundingClientRect().top)}
+  }
+
+  function scrollToPdfPage(view:HTMLDivElement,number:number,offset=0) {
+    const slot=view.querySelector('.pdf-document')?.children[number-1]
+    if (!slot) return
+    const rect=slot.getBoundingClientRect()
+    view.scrollTop+=rect.top-pdfViewportTop(view)+Math.min(offset,Math.max(0,rect.height-1))
+  }
+
   useLayoutEffect(()=>{
     const saved=restore.current
     const view=area.current
     if (!view||!book||!saved) return
-    function apply() {
-      if (!view || restore.current !== saved) return
-      if (view.querySelector('.pdf-paper[aria-busy="true"]')) return
-      let scroll=saved!.scroll
-      const markdown=view.querySelector<HTMLElement>('.markdown')
-      if (markdown && saved!.offset && Math.abs(scroll)>0) {
-        const range=rangeAt(markdown,saved!.offset,saved!.offset+1)
-        if (range) scroll=view.scrollTop+range.getBoundingClientRect().top-view.getBoundingClientRect().top-16
+    restore.current=null
+    if(pdf) {
+      const target=cap(saved.page,1,pdf.numPages)
+      scrollToPdfPage(view,target,saved.scroll)
+      const position=pdfPosition(view)
+      if(position) {
+        setPage(position.page)
+        persist(position.page,zoom,position.scroll)
       }
-      view.scrollTop=scroll
-      restore.current=null
+      return
     }
-    const observer=new MutationObserver(apply)
-    observer.observe(view,{subtree:true,attributes:true,attributeFilter:['aria-busy']})
-    apply()
-    return ()=>observer.disconnect()
-  },[book])
+    let scroll=saved.scroll
+    const markdown=view.querySelector<HTMLElement>('.markdown')
+    if (markdown && saved.offset && scroll>0) {
+      const range=rangeAt(markdown,saved.offset,saved.offset+1)
+      if (range) scroll=view.scrollTop+range.getBoundingClientRect().top-view.getBoundingClientRect().top-16
+    }
+    view.scrollTop=scroll
+  },[book,pdf,zoom])
 
   const capture=useCallback((anchor:Anchor,rect:DOMRect)=>{
     translateEpoch.current++
@@ -156,10 +185,10 @@ function App() {
   },[])
 
   function changePage(value:number) {
-    if (!pdf) return
+    const view=area.current
+    if (!pdf || !view) return
     const next=cap(value,1,pdf.numPages)
-    if(next===page)return
-    if(area.current)area.current.scrollTop=0
+    scrollToPdfPage(view,next)
     clearSelection();setPage(next);persist(next,zoom,0)
   }
   function goHeading(target:number) {
@@ -169,7 +198,10 @@ function App() {
   }
   function changeZoom(value:number) {
     const next=cap(Math.round(value*100)/100,.5,2.5)
-    clearSelection();setZoom(next);persist(page,next)
+    if(next===zoom || !area.current) return
+    const position=pdfPosition(area.current)
+    if(position) restore.current={page:position.page,scroll:position.scroll*next/zoom,zoom:next}
+    clearSelection();setZoom(next)
   }
   async function translateSelection() {
     if (!selection) return
@@ -207,6 +239,24 @@ function App() {
       const thread=await api().save({id:book.id,thread:active?.id,anchor:draft??undefined,parent:reply,body,image:image?.token})
       merge(thread);setActive(thread);setDraft(null);setBody('');setReply(undefined);setImage(null)
       requestAnimationFrame(()=>notesEnd.current?.scrollIntoView({block:'end'}))
+    } catch(error) {setNotice(messageOf(error))}
+    finally {setSaving(false)}
+  }
+
+  async function deleteMessage(message:string) {
+    if(!book || !active || busy || saving) return
+    const threadId=active.id
+    setSaving(true)
+    setNotice('')
+    try {
+      const result=await api().deleteMessage(book.id,threadId,message)
+      if(!result.deleted) return
+      const updated=result.thread
+      if(updated) merge(updated)
+      else setThreads(items=>items.filter(t=>t.id!==threadId))
+      setActive(current=>current?.id===threadId ? updated : current)
+      setRelocating(current=>current?.id===threadId ? updated : current)
+      setReply(current=>current===message ? undefined : current)
     } catch(error) {setNotice(messageOf(error))}
     finally {setSaving(false)}
   }
@@ -314,8 +364,13 @@ function App() {
           </div>}
           {book&&<div className="reader-label right-label"><span className="local-dot"/>Lưu cục bộ</div>}
         </div>
-        <div className="reading-area" ref={area} onScroll={()=>{clearSelection();persist()}}>
-          {pdf&&<PdfReader key={book!.id} pdf={pdf} number={page} zoom={zoom} threads={threads} capture={capture} activate={activate}/>}
+        <div className="reading-area" ref={area} onScroll={()=>{
+          clearSelection()
+          if(!pdf) {persist();return}
+          const position=pdfPosition(area.current!)
+          if(position) {setPage(position.page);persist(position.page,zoom,position.scroll)}
+        }}>
+          {pdf&&<PdfDocument key={book!.id} pdf={pdf} sizes={pdfSizes} number={page} zoom={zoom} scrollRoot={area} threads={threads} capture={capture} activate={activate}/>}
           {book?.kind==='md'&&<MdReader key={book.id} source={source} threads={threads} capture={capture} activate={activate} headings={setHeadings}/>}
           {!book&&<section className="welcome">
             <div className="welcome-icon"><BookOpen size={34} strokeWidth={1.45}/></div>
@@ -344,7 +399,10 @@ function App() {
                   {message.body&&<div>{message.body}</div>}
                   {message.attachments.map(a=><img key={a.id} src={a.url} alt={a.name}/>)}
                 </div>
-                <button className="reply" disabled={saving} onClick={()=>{setReply(message.id);editor.current?.focus()}}>Trả lời</button>
+                <div className="message-actions">
+                  <button className="reply" disabled={saving} onClick={()=>{setReply(message.id);editor.current?.focus()}}>Trả lời</button>
+                  <button className="reply delete-message" disabled={busy||saving} onClick={()=>void deleteMessage(message.id)}><Trash2 size={12}/>Xóa</button>
+                </div>
               </div>
             </div>
           })}

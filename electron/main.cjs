@@ -72,6 +72,12 @@ app.whenReady().then(()=>{
     drafts.delete(input.image)
     return result
   })
+  handle('delete-message',async(id,thread,message)=>{
+    store.messageForDelete(id,thread,message)
+    const {response}=await dialog.showMessageBox(win,{type:'warning',buttons:['Hủy','Xóa'],defaultId:0,cancelId:0,
+      message:'Xóa tin nhắn này?',detail:'Ảnh đính kèm của tin nhắn sẽ bị xóa. Các câu trả lời sẽ được giữ lại.'})
+    return response===1 ? {deleted:true,thread:store.deleteMessage(id,thread,message)} : {deleted:false}
+  })
   handle('attach',(id,thread,anchor)=>store.attach(id,thread,anchor))
   handle('translate',translate)
   handle('export',async id=>{

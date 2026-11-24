@@ -188,6 +188,33 @@ class Store {
     })
     return this.threads(document.id,true).find(t=>t.id===thread)
   }
+  messageForDelete(id,thread,message) {
+    this.doc(id)
+    const anchor=this.threadRow(id,thread)
+    check(uuid(message))
+    const row=this.get('SELECT parent_id FROM message WHERE id=? AND thread_id=?',message,thread)
+    check(row,'Không tìm thấy tin nhắn.')
+    return {anchorId:anchor.id,parentId:row.parent_id}
+  }
+  deleteMessage(id,thread,message) {
+    const attachments=this.tx(()=>{
+      const {anchorId,parentId}=this.messageForDelete(id,thread,message)
+      const files=this.all('SELECT relative_path FROM attachment WHERE message_id=?',message)
+      this.run('UPDATE message SET parent_id=? WHERE thread_id=? AND parent_id=?',parentId,thread,message)
+      this.run('DELETE FROM attachment WHERE message_id=?',message)
+      this.run('DELETE FROM message WHERE id=?',message)
+      if (!this.get('SELECT id FROM message WHERE thread_id=? LIMIT 1',thread)) {
+        this.run('DELETE FROM thread WHERE id=?',thread)
+        this.run('DELETE FROM anchor WHERE id=?',anchorId)
+      }
+      return files
+    })
+    for (const file of attachments) {
+      try {fs.rmSync(path.join(this.folder,file.relative_path),{force:true})}
+      catch { /* Orphaned files are cleaned on the next launch. */ }
+    }
+    return this.threads(id,true).find(t=>t.id===thread) ?? null
+  }
   export(id) {
     const doc = this.doc(id)
     const entries = {}

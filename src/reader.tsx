@@ -80,6 +80,49 @@ export function MdReader({source,threads,capture,activate,headings}:{source:stri
   </article>
 }
 
+export type PdfPageSize = {width:number; height:number}
+
+export async function pdfPageSizes(pdf:PDFDocumentProxy):Promise<PdfPageSize[]> {
+  const sizes:PdfPageSize[]=[]
+  for (let start=1;start<=pdf.numPages;start+=16) {
+    const batch=Array.from({length:Math.min(16,pdf.numPages-start+1)},(_,index)=>start+index)
+    sizes.push(...await Promise.all(batch.map(async number=>{
+      const {width,height}=(await pdf.getPage(number)).getViewport({scale:1})
+      return {width,height}
+    })))
+  }
+  return sizes
+}
+
+export function PdfDocument({pdf,sizes,number,zoom,scrollRoot,threads,capture,activate}:{
+  pdf:PDFDocumentProxy; sizes:PdfPageSize[]; number:number; zoom:number; scrollRoot:React.RefObject<HTMLDivElement|null>
+}&Common) {
+  const root=useRef<HTMLDivElement>(null)
+  const [nearby,setNearby]=useState(new Set<number>())
+  useLayoutEffect(()=>{
+    const observer=new IntersectionObserver(entries=>{
+      setNearby(previous=>{
+        const next=new Set(previous)
+        for (const entry of entries) {
+          const page=Number((entry.target as HTMLElement).dataset.pdfPage)
+          if(entry.isIntersecting)next.add(page)
+          else next.delete(page)
+        }
+        return next
+      })
+    },{root:scrollRoot.current,rootMargin:'600px 0px'})
+    for (const slot of root.current!.children) observer.observe(slot)
+    return ()=>observer.disconnect()
+  },[sizes,scrollRoot])
+  return <div className="pdf-document" ref={root}>
+    {sizes.map(({width,height},i)=><div className="pdf-slot" key={i} data-pdf-page={i+1}
+      aria-label={'Trang '+(i+1)} style={{width:width*zoom,height:height*zoom}}>
+      {((Math.abs(i+1-number)<=1)||nearby.has(i+1))&&
+        <PdfReader pdf={pdf} number={i+1} zoom={zoom} threads={threads} capture={capture} activate={activate}/>}
+    </div>)}
+  </div>
+}
+
 export function PdfReader({pdf,number,zoom,threads,capture,activate}:{pdf:PDFDocumentProxy;number:number;zoom:number}&Common) {
   const root=useRef<HTMLDivElement>(null)
   const canvas=useRef<HTMLCanvasElement>(null)
@@ -124,8 +167,6 @@ export function PdfReader({pdf,number,zoom,threads,capture,activate}:{pdf:PDFDoc
   },[page,threads,number])
   useCapture(layer,range=>pdfAnchor(range,root.current!,page!,zoom),capture,Boolean(page&&hasText))
   return <div className="pdf-stack">
-    {hasText===false&&<div className="scan-warning">Trang này không có lớp chữ. Cần OCR để chọn chữ, dịch và ghi chú theo đoạn.</div>}
-    {error&&<div className="scan-warning" role="alert">{error}</div>}
     <div className="pdf-paper paper" ref={root} aria-busy={!page&&!error} onClick={event=>{
       if (!window.getSelection()?.isCollapsed) return
       const parent=root.current!.getBoundingClientRect()
@@ -140,6 +181,8 @@ export function PdfReader({pdf,number,zoom,threads,capture,activate}:{pdf:PDFDoc
             style={{left:rect[0],top:rect[1],width:rect[2]-rect[0],height:rect[3]-rect[1]}}/>)}
       </div>
     </div>
+    {hasText===false&&<div className="scan-warning">Trang này không có lớp chữ. Cần OCR để chọn chữ, dịch và ghi chú theo đoạn.</div>}
+    {error&&<div className="scan-warning" role="alert">{error}</div>}
   </div>
 }
 
