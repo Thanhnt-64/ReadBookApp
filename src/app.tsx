@@ -1,0 +1,375 @@
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {ArrowDownToLine,ArrowUpFromLine,BookOpen,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,MessageCircle,Minus,PanelLeft,Plus,Send,X} from 'lucide-react'
+import type {PDFDocumentProxy} from 'pdfjs-dist'
+import {openPdf} from './pdf'
+import {findPdfAnchor,MdReader,messageOf,outline,PdfReader,Thumbnail,type Heading} from './reader'
+import {interval,nextColor,rangeAt,sameAnchor,uniqueMatches} from './text'
+import type {Anchor,Book,Draft,Thread} from './types'
+import './style.css'
+
+type Selection={anchor:Anchor;x:number;y:number;above:number}
+const api=()=>window.margin
+const cap=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,value))
+const date=(value:string)=>new Intl.DateTimeFormat('vi-VN',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value))
+
+function App() {
+  const [book,setBook]=useState<Book|null>(null)
+  const [pdf,setPdf]=useState<PDFDocumentProxy|null>(null)
+  const [source,setSource]=useState('')
+  const [headings,setHeadings]=useState<Heading[]>([])
+  const [recent,setRecent]=useState<{id:string;name:string}[]>([])
+  const [tab,setTab]=useState<'toc'|'pages'>('toc')
+  const [nav,setNav]=useState(true)
+  const [page,setPage]=useState(1)
+  const [zoom,setZoom]=useState(1)
+  const [threads,setThreads]=useState<Thread[]>([])
+  const [active,setActive]=useState<Thread|null>(null)
+  const [draft,setDraft]=useState<Anchor|null>(null)
+  const [relocating,setRelocating]=useState<Thread|null>(null)
+  const [selection,setSelection]=useState<Selection|null>(null)
+  const [translation,setTranslation]=useState<{status:'pending'|'ok'|'error';text:string}|null>(null)
+  const translateEpoch=useRef(0)
+  const [body,setBody]=useState('')
+  const [reply,setReply]=useState<string|undefined>()
+  const [image,setImage]=useState<Draft|null>(null)
+  const [busy,setBusy]=useState(false)
+  const [saving,setSaving]=useState(false)
+  const [notice,setNotice]=useState('')
+  const [shelf,setShelf]=useState(false)
+  const area=useRef<HTMLDivElement>(null)
+  const pdfRef=useRef<ReturnType<typeof openPdf>|null>(null)
+  const restore=useRef<Book['position']|null>(null)
+  const positionTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
+  const lastWrite=useRef<{id:string; value:Book['position']}|null>(null)
+  const editor=useRef<HTMLTextAreaElement>(null)
+  const notesEnd=useRef<HTMLDivElement>(null)
+  const bookRef=useRef<Book|null>(null)
+
+  const refresh=()=>{if(api()) void api().recent().then(setRecent).catch(e=>setNotice(messageOf(e)))}
+  useEffect(()=>{refresh()},[])
+  const clearSelection=useCallback(()=>{
+    translateEpoch.current++
+    setSelection(null);setTranslation(null)
+  },[])
+  const closeNotes=()=>{
+    setActive(null);setDraft(null);setRelocating(null);setBody('');setReply(undefined);setImage(null)
+  }
+  const activate=useCallback((thread:Thread)=>{
+    setActive(thread);setDraft(null);setReply(undefined);setBody('');setImage(null)
+    setRelocating(null)
+    clearSelection()
+  },[clearSelection])
+  const merge=(thread:Thread)=>{
+    setThreads(items=>items.some(t=>t.id===thread.id)?items.map(t=>t.id===thread.id?thread:t):[...items,thread])
+  }
+
+  function flushPosition(sync=false) {
+    clearTimeout(positionTimer.current)
+    const write=lastWrite.current
+    lastWrite.current=null
+    if (write && sync) api().flushPosition(write.id,write.value)
+    else if(write) return api().position(write.id,write.value).catch(()=>{})
+  }
+  useEffect(()=>{
+    const flushOnClose=()=>flushPosition(true)
+    window.addEventListener('beforeunload',flushOnClose)
+    return ()=>window.removeEventListener('beforeunload',flushOnClose)
+  },[])
+  function persist(nextPage=page,nextZoom=zoom,scroll=area.current?.scrollTop ?? 0) {
+    if (!book || restore.current) return
+    const markdown=area.current?.querySelector<HTMLElement>('.markdown')
+    let offset:number|undefined
+    if (markdown && area.current) {
+      const view=area.current.getBoundingClientRect()
+      const paper=markdown.getBoundingClientRect()
+      const hit=document.caretRangeFromPoint(paper.left+Math.min(95,paper.width/3),Math.max(view.top+12,paper.top+30))
+      if (hit && markdown.contains(hit.startContainer)) offset=interval(markdown,hit).start
+    }
+    lastWrite.current={id:book.id,value:{page:nextPage,zoom:nextZoom,scroll:Math.max(0,Math.round(scroll)),offset}}
+    clearTimeout(positionTimer.current)
+    positionTimer.current=setTimeout(()=>void flushPosition(),150)
+  }
+
+  async function open(id?:string) {
+    if (!api()) {setNotice('Hãy chạy Margin trong Electron bằng npm start.');return}
+    if (busy || saving) return
+    setNotice('');setBusy(true);setShelf(false)
+    let loading:ReturnType<typeof openPdf>|null=null
+    try {
+      await flushPosition()
+      const next=await api().open(id)
+      if (!next) return
+      let doc:PDFDocumentProxy|null=null
+      if (next.kind==='pdf') {
+        loading=openPdf(next.data)
+        doc=await loading.promise
+      }
+      await flushPosition()
+      if (pdfRef.current) void pdfRef.current.destroy().catch(()=>{})
+      pdfRef.current=loading
+      bookRef.current=next
+      restore.current=next.position
+      setPage(cap(next.position.page,1,doc?.numPages ?? 1));setZoom(next.position.zoom)
+      setHeadings([]);setThreads(next.threads);closeNotes();clearSelection();setTab('toc')
+      setPdf(doc);setSource(doc?'':new TextDecoder().decode(next.data));setBook(next)
+      if(doc) void outline(doc).then(items=>{if(bookRef.current===next)setHeadings(items)}).catch(()=>{})
+      refresh()
+    } catch(error) {
+      if (loading&&loading!==pdfRef.current) void loading.destroy().catch(()=>{})
+      setNotice(messageOf(error))
+    } finally {setBusy(false)}
+  }
+
+  useLayoutEffect(()=>{
+    const saved=restore.current
+    const view=area.current
+    if (!view||!book||!saved) return
+    function apply() {
+      if (!view || restore.current !== saved) return
+      if (view.querySelector('.pdf-paper[aria-busy="true"]')) return
+      let scroll=saved!.scroll
+      const markdown=view.querySelector<HTMLElement>('.markdown')
+      if (markdown && saved!.offset && Math.abs(scroll)>0) {
+        const range=rangeAt(markdown,saved!.offset,saved!.offset+1)
+        if (range) scroll=view.scrollTop+range.getBoundingClientRect().top-view.getBoundingClientRect().top-16
+      }
+      view.scrollTop=scroll
+      restore.current=null
+    }
+    const observer=new MutationObserver(apply)
+    observer.observe(view,{subtree:true,attributes:true,attributeFilter:['aria-busy']})
+    apply()
+    return ()=>observer.disconnect()
+  },[book])
+
+  const capture=useCallback((anchor:Anchor,rect:DOMRect)=>{
+    translateEpoch.current++
+    setTranslation(null)
+    setSelection({anchor,x:(rect.left+rect.right)/2,y:rect.bottom,above:rect.top})
+  },[])
+  const [windowSize,setWindowSize]=useState({width:window.innerWidth,height:window.innerHeight})
+  useEffect(()=>{
+    const resize=()=>setWindowSize({width:window.innerWidth,height:window.innerHeight})
+    window.addEventListener('resize',resize)
+    return ()=>window.removeEventListener('resize',resize)
+  },[])
+
+  function changePage(value:number) {
+    if (!pdf) return
+    const next=cap(value,1,pdf.numPages)
+    if(next===page)return
+    if(area.current)area.current.scrollTop=0
+    clearSelection();setPage(next);persist(next,zoom,0)
+  }
+  function goHeading(target:number) {
+    if (pdf) changePage(target)
+    else document.getElementById('heading-'+target)?.scrollIntoView({block:'start'})
+    clearSelection()
+  }
+  function changeZoom(value:number) {
+    const next=cap(Math.round(value*100)/100,.5,2.5)
+    clearSelection();setZoom(next);persist(page,next)
+  }
+  async function translateSelection() {
+    if (!selection) return
+    const epoch=++translateEpoch.current
+    setTranslation({status:'pending',text:'Đang dịch…'})
+    try {
+      const text=await api().translate(selection.anchor.quote.trim())
+      if (epoch===translateEpoch.current) setTranslation({status:'ok',text})
+    } catch(error) {
+      if (epoch===translateEpoch.current) setTranslation({status:'error',text:messageOf(error)})
+    }
+  }
+  async function noteSelection() {
+    if(!selection || !book) return
+    const anchor=selection.anchor
+    window.getSelection()?.removeAllRanges()
+    clearSelection()
+    if (relocating) {
+      const newAnchor={...anchor,color:relocating.anchor.color}
+      try {
+        const linked=await api().attach(book.id,relocating.id,newAnchor)
+        merge(linked);activate(linked);setNotice('Đã gắn lại ghi chú.')
+      } catch(error) {setNotice(messageOf(error))}
+      return
+    }
+    const existing=threads.find(t=>sameAnchor(t.anchor,anchor))
+    if(existing) activate(existing)
+    else {closeNotes();setDraft({...anchor,color:nextColor(anchor,threads)})}
+    requestAnimationFrame(()=>editor.current?.focus())
+  }
+  async function save() {
+    if(!book || (!active&&!draft) || saving || (!body.trim()&&!image))return
+    setSaving(true);setNotice('')
+    try {
+      const thread=await api().save({id:book.id,thread:active?.id,anchor:draft??undefined,parent:reply,body,image:image?.token})
+      merge(thread);setActive(thread);setDraft(null);setBody('');setReply(undefined);setImage(null)
+      requestAnimationFrame(()=>notesEnd.current?.scrollIntoView({block:'end'}))
+    } catch(error) {setNotice(messageOf(error))}
+    finally {setSaving(false)}
+  }
+
+  async function transfer(kind:'import'|'export') {
+    if (!book || busy || saving) return
+    setNotice('');setBusy(true)
+    try {
+      if(kind==='export') {
+        if(await api().exportNotes(book.id))setNotice('Đã xuất gói ghi chú.')
+        return
+      }
+      const loaded=await api().importNotes(book.id)
+      if(!loaded)return
+      setThreads(loaded)
+      setActive(prev=>prev ? loaded.find(t=>t.id===prev.id)??null : null)
+      const markdown=area.current?.querySelector<HTMLElement>('.markdown')
+      let detached=0
+      for(const t of loaded.filter(t=>t.anchor.detached)) {
+        let found:Anchor|undefined
+        if (pdf) found=await findPdfAnchor(pdf,t.anchor)
+        else if(markdown) {
+          const matches=uniqueMatches(markdown.textContent ?? '',t.anchor)
+          if(matches.length===1) found={...t.anchor,start:matches[0],end:matches[0]+t.anchor.quote.length,detached:false}
+        }
+        if(found) {
+          const linked=await api().attach(book.id,t.id,found)
+          merge(linked)
+          setActive(prev=>prev?.id===linked.id?linked:prev)
+        } else detached++
+      }
+      setNotice(detached ? 'Đã nhập gói. '+detached+' luồng cần chọn lại vị trí.' : 'Đã nhập gói ghi chú.')
+    } catch(error) {setNotice(messageOf(error))}
+    finally {setBusy(false)}
+  }
+
+  useEffect(()=>{
+    const key=(event:KeyboardEvent)=>{
+      if(event.key==='Escape'){clearSelection();setShelf(false)}
+    }
+    const down=(event:PointerEvent)=>{
+      if (!(event.target instanceof Element) || event.target.closest('.selection-popover')) return
+      clearSelection()
+    }
+    window.addEventListener('keydown',key)
+    window.addEventListener('pointerdown',down)
+    return ()=>{window.removeEventListener('keydown',key);window.removeEventListener('pointerdown',down)}
+  },[clearSelection])
+
+  const panel=!!(active||draft)
+  const thumbnails=pdf?Array.from({length:Math.min(pdf.numPages,page+2)-Math.max(1,page-2)+1},(_,i)=>Math.max(1,page-2)+i):[]
+  const unlinked=threads.filter(t=>t.anchor.detached)
+  const menuWidth=translation?Math.min(370,windowSize.width-24):218
+  const menuLeft=selection?cap(selection.x-menuWidth/2,12,windowSize.width-menuWidth-12):0
+  const menuTop=selection?cap(selection.y+58>windowSize.height ? selection.above-60 : selection.y+10,12,windowSize.height-(translation?190:52)):0
+
+  return <div className="app">
+    <header className="top">
+      <div className="identity">
+        <div className="mark"><BookOpen size={21}/></div><span>Margin</span>
+      </div>
+      <div className="top-book">{book&&<><FileText size={16}/><span>{book.name}</span></>}</div>
+      <div className="top-actions">
+        {book&&<><button className="action" title="Nhập ghi chú" disabled={busy||saving} onClick={()=>void transfer('import')}><ArrowUpFromLine size={17}/><span>Nhập ghi chú</span></button>
+        <button className="action" title="Xuất ghi chú" disabled={busy||saving} onClick={()=>void transfer('export')}><ArrowDownToLine size={17}/><span>Xuất ghi chú</span></button></>}
+        <button className="primary action" disabled={busy||saving} onClick={()=>void open()}><FolderOpen size={18}/><span>Mở tệp</span></button>
+      </div>
+    </header>
+    <div className="workspace">
+      {nav&&<aside className="navigation">
+        <div className="side-heading"><h2>Điều hướng</h2><button className="icon" title="Thu gọn điều hướng" onClick={()=>setNav(false)}><PanelLeft size={17}/></button></div>
+        <div className="tabs" aria-label="Điều hướng tài liệu">
+          <button className={tab==='toc'?'chosen':''} onClick={()=>setTab('toc')}><ListTree size={15}/>Mục lục</button>
+          <button className={tab==='pages'?'chosen':''} disabled={!pdf} onClick={()=>setTab('pages')}><FileText size={15}/>Trang</button>
+        </div>
+        <div className="nav-content">
+          {tab==='toc'&&headings.map((heading,index)=><button key={index} className={'toc-item '+(pdf&&heading.target===page?'current':'')}
+            style={{paddingLeft:12+heading.depth*13}} onClick={()=>goHeading(heading.target)}>
+            <span>{heading.title}</span>{pdf&&<small>{heading.target}</small>}
+          </button>)}
+          {tab==='toc'&&!headings.length&&<p className="quiet">{book?'Tài liệu chưa có mục lục.':'Mục lục sẽ hiện khi mở tài liệu.'}</p>}
+          {tab==='pages'&&pdf&&thumbnails.map(number=><button className={'thumbnail '+(number===page?'current':'')} key={number} onClick={()=>changePage(number)} aria-label={'Trang '+number}>
+            <Thumbnail pdf={pdf} number={number}/><span>{number}</span>
+          </button>)}
+          {!!unlinked.length&&<div className="unlinked"><h3>Ghi chú chưa gắn</h3>{unlinked.map((t,index)=><button key={t.id} className="toc-item" title={t.anchor.quote} onClick={()=>activate(t)}>Luồng {index+1}</button>)}</div>}
+        </div>
+        <div className="side-footer">
+          <button className="action" onClick={()=>setShelf(!shelf)} aria-expanded={shelf}><BookOpen size={16}/>Tệp gần đây</button>
+          {shelf&&<div className="shelf">{recent.length?recent.map(item=><button key={item.id} disabled={busy||saving} title={item.name} onClick={()=>void open(item.id)}>{item.name}</button>):<p className="quiet">Chưa có tệp gần đây.</p>}</div>}
+        </div>
+      </aside>}
+      <main className="main">
+        <div className="reader-tools">
+          <div className="reader-label">{!nav&&<button className="icon" title="Hiện điều hướng" onClick={()=>setNav(true)}><PanelLeft size={18}/></button>}
+            <span>{book ? (pdf?'Tài liệu PDF':'Tài liệu Markdown') : 'Thư viện cá nhân'}</span>
+          </div>
+          {pdf&&<div className="pdf-tools">
+            <button className="icon" title="Trang trước" disabled={page<=1} onClick={()=>changePage(page-1)}><ChevronLeft size={19}/></button>
+            <span className="page-number">{page} <em>/ {pdf.numPages}</em></span>
+            <button className="icon" title="Trang sau" disabled={page>=pdf.numPages} onClick={()=>changePage(page+1)}><ChevronRight size={19}/></button>
+            <span className="divider"/>
+            <button className="icon" title="Thu nhỏ" disabled={zoom<=.5} onClick={()=>changeZoom(zoom-.15)}><Minus size={17}/></button>
+            <button className="zoom" title="Về 100%" onClick={()=>changeZoom(1)}>{Math.round(zoom*100)}%</button>
+            <button className="icon" title="Phóng to" disabled={zoom>=2.5} onClick={()=>changeZoom(zoom+.15)}><Plus size={17}/></button>
+          </div>}
+          {book&&<div className="reader-label right-label"><span className="local-dot"/>Lưu cục bộ</div>}
+        </div>
+        <div className="reading-area" ref={area} onScroll={()=>{clearSelection();persist()}}>
+          {pdf&&<PdfReader key={book!.id} pdf={pdf} number={page} zoom={zoom} threads={threads} capture={capture} activate={activate}/>}
+          {book?.kind==='md'&&<MdReader key={book.id} source={source} threads={threads} capture={capture} activate={activate} headings={setHeadings}/>}
+          {!book&&<section className="welcome">
+            <div className="welcome-icon"><BookOpen size={34} strokeWidth={1.45}/></div>
+            <h1>Không gian đọc của bạn</h1>
+            <p>Mở một tài liệu PDF hoặc Markdown để bắt đầu đọc, dịch và ghi chú.</p>
+            <button className="primary action" onClick={()=>void open()} disabled={busy}><FolderOpen size={18}/>{busy?'Đang mở…':'Mở tài liệu'}</button>
+            {!!recent.length&&<div className="recent-welcome"><h2>Tệp gần đây</h2>{recent.slice(0,4).map(item=><button key={item.id} disabled={busy} onClick={()=>void open(item.id)}><FileText size={17}/><span>{item.name}</span><ChevronRight size={16}/></button>)}</div>}
+          </section>}
+        </div>
+        {notice&&<div className="toast" role="status"><span>{notice}</span><button className="icon" title="Đóng thông báo" onClick={()=>setNotice('')}><X size={16}/></button></div>}
+        {relocating&&<div className="toast relocation" role="status">Chọn đoạn mới rồi bấm Gắn vị trí.<button className="action" onClick={()=>setRelocating(null)}>Hủy</button></div>}
+      </main>
+      {panel&&<aside className="thread-panel">
+        <div className="thread-title"><div><MessageCircle size={18}/><h2>Ghi chú</h2></div><button className="icon" title="Đóng ghi chú" disabled={saving} onClick={closeNotes}><X size={19}/></button></div>
+        {active?.anchor.detached&&<div className="detached-notice"><p>Luồng này chưa có vị trí trong tài liệu.</p><button className="action" onClick={()=>setRelocating(active)}>Chọn lại vị trí</button></div>}
+        <div className="messages">
+          {!active&&<p className="quiet">Viết ghi chú đầu tiên cho đoạn đã chọn.</p>}
+          {active?.messages.map(message=>{
+            const parent=active.messages.find(m=>m.id===message.parentMessageId)
+            return <div className="message" key={message.id}>
+              <div className="avatar" aria-hidden="true">{message.author.slice(0,1).toUpperCase()}</div>
+              <div className="message-body">
+                <div className="message-meta"><strong>{message.author}</strong><time dateTime={message.created}>{date(message.created)}</time></div>
+                <div className="bubble">
+                  {parent&&<div className="reply-context">Trả lời {parent.author}<small>{parent.body || 'Ảnh đính kèm'}</small></div>}
+                  {message.body&&<div>{message.body}</div>}
+                  {message.attachments.map(a=><img key={a.id} src={a.url} alt={a.name}/>)}
+                </div>
+                <button className="reply" disabled={saving} onClick={()=>{setReply(message.id);editor.current?.focus()}}>Trả lời</button>
+              </div>
+            </div>
+          })}
+          <div ref={notesEnd}/>
+        </div>
+        <form className="compose" onSubmit={e=>{e.preventDefault();void save()}}>
+          {reply&&<div className="compose-context">Trả lời {active?.messages.find(m=>m.id===reply)?.author}<button type="button" className="icon" title="Hủy trả lời" onClick={()=>setReply(undefined)}><X size={14}/></button></div>}
+          <textarea ref={editor} value={body} maxLength={20000} placeholder={reply?'Viết câu trả lời…':'Viết ghi chú…'} aria-label="Nội dung ghi chú" onChange={e=>setBody(e.target.value)} disabled={saving}/>
+          {image&&<div className="compose-context"><span>{image.name}</span><button type="button" className="icon" title="Bỏ ảnh" onClick={()=>setImage(null)}><X size={14}/></button></div>}
+          <div className="compose-actions">
+            <button type="button" className="icon" title="Đính kèm ảnh" disabled={saving} onClick={()=>void api().image().then(result=>{if(result)setImage(result)}).catch(e=>setNotice(messageOf(e)))}><ImagePlus size={18}/></button>
+            <button className="primary action" disabled={saving||(!body.trim()&&!image)} type="submit"><Send size={15}/>{saving?'Đang lưu…':'Gửi'}</button>
+          </div>
+        </form>
+      </aside>}
+    </div>
+    {selection&&<div className="selection-popover" style={{left:menuLeft,top:menuTop,width:menuWidth}}>
+      {!translation?<div className="selection-actions">
+        <button className="action" onMouseDown={e=>e.preventDefault()} onClick={()=>void translateSelection()}><Languages size={16}/>Dịch</button>
+        <button className="action" onMouseDown={e=>e.preventDefault()} onClick={()=>void noteSelection()}><MessageCircle size={16}/>{relocating?'Gắn vị trí':'Ghi chú'}</button>
+      </div>:<div className="translation"><div><Languages size={16}/><strong>Tiếng Việt</strong><button className="icon" title="Đóng bản dịch" onClick={clearSelection}><X size={16}/></button></div>
+        <p role={translation.status==='error'?'alert':'status'}>{translation.text}</p>
+        {translation.status==='error'&&<button className="action" onClick={()=>void translateSelection()}>Thử lại</button>}
+      </div>}
+    </div>}
+  </div>
+}
+createRoot(document.getElementById('root')!).render(<App/>)

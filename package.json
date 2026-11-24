@@ -1,0 +1,51 @@
+{
+  "name": "margin",
+  "version": "1.0.0",
+  "description": "Desktop reader for PDF and Markdown",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "test": "node --test scripts/store.test.cjs",
+    "build": "node scripts/assets.cjs && tsc --noEmit && vite build",
+    "start": "electron .",
+    "dev": "node scripts/assets.cjs && vite --host 127.0.0.1",
+    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "test:ui": "node scripts/electron.test.mjs",
+    "test:prototype": "node scripts/prototype.mjs"
+  },
+  "keywords": [],
+  "author": "Margin",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "fflate": "^0.8.3",
+    "lucide-react": "^1.79.0",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "electron": "^39.8.10",
+    "electron-builder": "^26.18.0",
+    "playwright": "^1.65.1",
+    "typescript": "^7.0.2",
+    "vite": "^6.4.6"
+  },
+  "productName": "Margin",
+  "build": {
+    "appId": "app.margin.reader",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "publish": null
+  }
+}

@@ -1,0 +1,220 @@
+import { _electron as electron } from 'playwright'
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import {mkdtemp,writeFile,readFile,copyFile,rm,mkdir,readdir} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {createServer} from 'node:http'
+
+const root=await mkdtemp(path.join(tmpdir(),'margin-ui-'))
+const archive=path.join(root,'reading.margin-notes.zip')
+const picture=path.join(root,'image.png')
+const renamed=path.join(root,'renamed.pdf')
+const revised=path.join(root,'edition.pdf')
+const edited=path.join(root,'edited.pdf')
+const requests=[]
+const server=createServer(async(req,res)=>{
+  const chunks=[]
+  for await(const chunk of req) chunks.push(chunk)
+  requests.push(JSON.parse(Buffer.concat(chunks).toString()))
+  if (requests.length===2) {res.writeHead(503);res.end();return}
+  await new Promise(resolve=>setTimeout(resolve,150))
+  res.writeHead(200,{'content-type':'application/json'})
+  res.end(JSON.stringify({translatedText:'Câu đầu tiên chạy qua hai dòng.'}))
+})
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+let app
+let page
+const evidence=process.env.MARGIN_EVIDENCE
+const first='The first sentence crosses'
+const second='The next sentence starts here.'
+async function launch(profile) {
+  app=await electron.launch({
+    args:['.',...(process.env.MARGIN_TEST_NO_SANDBOX ? ['--no-sandbox','--disable-gpu'] : [])],
+    env:{...process.env,MARGIN_DATA_DIR:path.join(root,profile),MARGIN_TRANSLATE_URL:'http://127.0.0.1:'+server.address().port+'/translate'},
+    timeout:15000
+  })
+  page=await app.firstWindow()
+  page.on('pageerror',error=>console.error('Renderer:',error))
+  await page.getByRole('button',{name:'Mở tệp',exact:true}).waitFor()
+}
+async function choose(file,type='open') {
+  await app.evaluate(({dialog},{file,type})=>{
+    if (type==='save') dialog.showSaveDialog=async()=>({canceled:false,filePath:file})
+    else dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]})
+  },{file,type})
+}
+async function open(file) {
+  await choose(path.resolve(file))
+  await page.getByRole('button',{name:'Mở tệp',exact:true}).click()
+  await page.locator('.top-book span').getByText(path.basename(file),{exact:true}).waitFor()
+  if(file.endsWith('.pdf')) await page.locator('.pdf-paper[aria-busy="false"]').waitFor()
+}
+async function selectPdf(which) {
+  await page.locator('.textLayer').evaluate((layer,{which,first,second})=>{
+    const spans=Array.from(layer.querySelectorAll('span[role="presentation"]'))
+    const a=spans.find(s=>s.textContent.startsWith(first)).firstChild
+    const b=spans.find(s=>s.textContent.startsWith('the line.')).firstChild
+    const range=document.createRange()
+    range.setStart(which===1?a:b,which===1?0:'the line. '.length)
+    range.setEnd(b,which===1?'the line.'.length:'the line. '.length+second.length)
+    window.getSelection().removeAllRanges()
+    window.getSelection().addRange(range)
+    layer.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))
+  },{which,first,second})
+  await page.locator('.selection-popover').waitFor()
+}
+async function save(body) {
+  await page.getByLabel('Nội dung ghi chú').fill(body)
+  await page.getByRole('button',{name:'Gửi',exact:true}).click()
+  await page.locator('.bubble').getByText(body,{exact:true}).waitFor()
+}
+async function closeNotes() {
+  await page.getByTitle('Đóng ghi chú').click()
+  await page.locator('.thread-panel').waitFor({state:'detached'})
+}
+async function clickInk(which) {
+  const bounds=await page.locator('.pdf-thread-buttons button').nth(which-1).boundingBox()
+  assert(bounds)
+  await page.mouse.click(bounds.x+bounds.width/2,bounds.y+bounds.height/2)
+  await page.locator('.thread-panel').waitFor()
+}
+async function assertInk() {
+  const counts=await page.locator('.pdf-paper canvas').evaluate(canvas=>{
+    const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)
+    const counts=[0,0,0]
+    for(let i=0;i<data.length;i+=4) {
+      const r=data[i],g=data[i+1],b=data[i+2]
+      if(r===157&&g===89&&b===5)counts[0]++
+      if(r===34&&g===101&&b===68)counts[1]++
+      if(!r&&!g&&!b)counts[2]++
+    }
+    return counts
+  })
+  assert(counts.every(count=>count>100),JSON.stringify(counts))
+}
+try {
+  await writeFile(picture,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2QAAAAASUVORK5CYII=','base64'))
+  await copyFile('fixtures/reading.pdf',renamed)
+  const original=await readFile(renamed)
+  await writeFile(revised,Buffer.concat([original,Buffer.from('\n% New edition\n')]))
+  await writeFile(edited,Buffer.from(original.toString('latin1').replace(first,'A different opening.'.padEnd(first.length,' ')),'latin1'))
+  if(evidence) await mkdir(evidence,{recursive:true})
+  await launch('a')
+  await open('fixtures/reading.pdf')
+  await page.getByRole('button',{name:/Appendix/}).click()
+  await page.locator('.page-number').getByText('2 / 2').waitFor()
+  await page.getByRole('button',{name:'Trang',exact:true}).click()
+  await page.getByRole('button',{name:'Trang 1',exact:true}).locator('canvas').waitFor()
+  await page.getByRole('button',{name:'Trang 1',exact:true}).click()
+  await page.locator('.textLayer').getByText(first,{exact:true}).waitFor()
+  await selectPdf(1)
+  assert.equal(requests.length,0)
+  await page.getByRole('button',{name:'Dịch',exact:true}).click()
+  await page.getByText('Đang dịch…',{exact:true}).waitFor()
+  await page.getByText('Câu đầu tiên chạy qua hai dòng.',{exact:true}).waitFor()
+  assert.deepEqual(requests,[{q:first+' the line.',source:'en',target:'vi',format:'text'}])
+  await page.getByTitle('Đóng bản dịch').click()
+  await selectPdf(1)
+  await page.getByRole('button',{name:'Dịch',exact:true}).click()
+  await page.getByText(/Dịch vụ trả về mã 503/).waitFor()
+  await page.getByTitle('Đóng bản dịch').click()
+  await selectPdf(1)
+  await page.locator('.selection-actions').getByRole('button',{name:'Ghi chú'}).click()
+  await save('Ghi chú đầu')
+  await closeNotes()
+  await selectPdf(2)
+  await page.locator('.selection-actions').getByRole('button',{name:'Ghi chú'}).click()
+  await save('Ghi chú thứ hai')
+  await closeNotes()
+  await assertInk()
+  await clickInk(1)
+  await page.locator('.bubble').getByText('Ghi chú đầu',{exact:true}).waitFor()
+  assert(!await page.locator('.thread-panel').getByText(first).count())
+  await page.getByRole('button',{name:'Trả lời',exact:true}).click()
+  await choose(picture)
+  await page.getByTitle('Đính kèm ảnh').click()
+  await page.getByText('image.png',{exact:true}).waitFor()
+  await save('Phản hồi có ảnh')
+  assert.equal(await page.locator('.bubble img').evaluate(img=>img.naturalWidth),1)
+  await page.locator('.reply-context').getByText('Ghi chú đầu',{exact:true}).waitFor()
+  await page.getByTitle('Phóng to').click()
+  await page.locator('.pdf-paper[aria-busy="false"]').waitFor()
+  await assertInk()
+  if(evidence) await page.screenshot({path:path.join(evidence,'pdf-notes.png')})
+  await choose(archive,'save')
+  await page.getByRole('button',{name:'Xuất ghi chú',exact:true}).click()
+  await page.getByText('Đã xuất gói ghi chú.',{exact:true}).waitFor()
+  await app.close()
+  await launch('a')
+  await page.locator('.recent-welcome').getByRole('button',{name:'reading.pdf'}).click()
+  await page.locator('.pdf-paper[aria-busy="false"]').waitFor()
+  await page.getByRole('button',{name:'115%',exact:true}).waitFor()
+  await assertInk()
+  await clickInk(1)
+  await page.getByText('Phản hồi có ảnh',{exact:true}).waitFor()
+  assert.equal(await page.locator('.message-meta time').count(),2)
+  await closeNotes()
+  await clickInk(2)
+  await page.getByText('Ghi chú thứ hai',{exact:true}).waitFor()
+  await app.close()
+  await launch('b')
+  await open(renamed)
+  for(let run=0;run<2;run++) {
+    await choose(archive)
+    await page.getByRole('button',{name:'Nhập ghi chú',exact:true}).click()
+    await page.getByText('Đã nhập gói ghi chú.',{exact:true}).waitFor()
+    await page.getByTitle('Đóng thông báo').click()
+  }
+  await assertInk()
+  await clickInk(1)
+  assert.equal(await page.locator('.message').count(),2)
+  assert.equal((await readdir(path.join(root,'b','images'))).length,1)
+  await app.evaluate(({dialog})=>{dialog.showMessageBox=async()=>({response:1})})
+  await open(revised)
+  await choose(archive)
+  await page.getByRole('button',{name:'Nhập ghi chú',exact:true}).click()
+  await page.getByText('Đã nhập gói ghi chú.',{exact:true}).waitFor()
+  await assertInk()
+  await open(edited)
+  await choose(archive)
+  await page.getByRole('button',{name:'Nhập ghi chú',exact:true}).click()
+  await page.getByText(/luồng cần chọn lại vị trí/).waitFor()
+  await page.getByRole('button',{name:'Luồng 1',exact:true}).click()
+  await page.getByRole('button',{name:'Chọn lại vị trí',exact:true}).click()
+  await page.locator('.textLayer').evaluate(layer=>{
+    const text=Array.from(layer.querySelectorAll('span[role="presentation"]')).find(span=>span.textContent.startsWith('A different')).firstChild
+    const range=document.createRange()
+    range.setStart(text,0)
+    range.setEnd(text,19)
+    const selection=window.getSelection()
+    selection.removeAllRanges();selection.addRange(range)
+    layer.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))
+  })
+  await page.getByRole('button',{name:'Gắn vị trí',exact:true}).click()
+  await page.getByText('Đã gắn lại ghi chú.',{exact:true}).waitFor()
+  await page.getByText('Phản hồi có ảnh',{exact:true}).waitFor()
+  await open('fixtures/no-text.pdf')
+  await page.getByText(/Cần OCR/).waitFor()
+  assert.deepEqual(await page.locator('.pdf-paper canvas').evaluate(canvas=>
+    Array.from(canvas.getContext('2d').getImageData(100,330,1,1).data)),[103,92,71,255])
+  await open('fixtures/reading.md')
+  await page.locator('.navigation').getByRole('button',{name:'Appendix',exact:true}).click()
+  await page.locator('.markdown p').first().evaluate(p=>{
+    const selection=window.getSelection()
+    const range=document.createRange()
+    range.setStart(p.firstChild,0)
+    range.setEnd(p.firstChild,36)
+    selection.removeAllRanges();selection.addRange(range)
+    p.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))
+  })
+  await page.locator('.selection-actions').getByRole('button',{name:'Ghi chú'}).click()
+  await save('Ghi chú Markdown')
+  assert.equal(await page.evaluate(()=>CSS.highlights.get('margin-0').size),1)
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(900,750))
+  assert.equal(await page.evaluate(()=>CSS.highlights.get('margin-0').size),1)
+  console.log('PASS Electron: outline, thumbnails, translation pending/success/error, both PDF colors/clicks, reply/image, zoom/restart, transfer and duplicate import, automatic and manual edition reattachment, scan warning and Markdown resize.')
+} finally {
+  await app?.close().catch(()=>{})
+  await new Promise(resolve=>server.close(resolve))
+  await rm(root,{force:true,recursive:true})
+}

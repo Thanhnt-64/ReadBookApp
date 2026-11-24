@@ -1,0 +1,78 @@
+# Margin
+
+Margin là ứng dụng đọc PDF và Markdown cho Windows 11. Ghi chú, ảnh, vị trí đọc và hồ sơ nằm trên máy. Ứng dụng đọc trực tiếp nội dung tài liệu và giữ tệp gốc nguyên vẹn.
+
+## Chạy từ mã nguồn trên Windows 11
+
+Cài Node.js 22.13+ hoặc Node.js 24 LTS và chạy trong PowerShell tại thư mục đã giải nén.
+
+```powershell
+npm ci
+npm run build
+npm start
+```
+
+`npm ci` tải Electron và các thư viện. Bản đã build lưu sẵn worker, phông PDF chuẩn và CMap để đọc offline. Mở `fixtures\reading.pdf` hoặc `fixtures\reading.md` để thử.
+
+## Đóng gói Windows x64
+
+```powershell
+npm run dist:win
+```
+
+Electron Builder tạo bộ cài NSIS trong `release`. Theo mặc định công thức build tạo bộ cài cho tài khoản hiện tại. Việc tải công cụ đóng gói cần Internet. Nếu dùng bộ cài build không có chứng chỉ ký, Windows có thể hiển thị cảnh báo chữ ký.
+
+## Đọc và ghi chú
+
+- **Mở tệp** nhận PDF và Markdown. **Tệp gần đây** mở lại bản đã đọc. PDF có mục lục từ bookmark, kể cả phụ lục có bookmark, và ảnh thu nhỏ ở tab **Trang**. Markdown dùng heading, cuộn liên tục.
+- Bôi đen chữ rồi chọn **Ghi chú**. Gửi nội dung đầu tiên để lưu luồng và đổi màu chữ. Bấm lại vào nét chữ vàng hổ phách hoặc xanh lá để mở luồng. **Trả lời** bên dưới một tin nhắn để lưu quan hệ với tin nhắn đó. Nút hình ảnh nhận PNG, JPEG hoặc WebP tối đa 10 MiB.
+- Trang PDF thiếu lớp chữ vẫn hiển thị bình thường. Margin báo khi các thao tác theo đoạn cần OCR.
+- Margin lưu trang, zoom và vị trí cuộn. Với Markdown, ứng dụng lưu thêm vị trí ký tự gần đầu vùng đọc để khôi phục khi cách xuống dòng thay đổi.
+
+## Dịch Anh → Việt
+
+Margin dùng adapter LibreTranslate ở Electron main. Chuẩn bị một dịch vụ có cặp ngôn ngữ Anh–Việt. Thiết lập URL đầy đủ của endpoint `/translate` và khóa nếu máy chủ yêu cầu. Đây là ví dụ cấu hình cho dịch vụ chạy trên chính máy.
+
+```powershell
+$env:MARGIN_TRANSLATE_URL = 'http://localhost:5000/translate'
+# Nếu dịch vụ yêu cầu khóa
+$env:MARGIN_TRANSLATE_KEY = 'your-api-key'
+npm start
+```
+
+Nếu chạy bản đã cài, đặt hai biến ở cấp người dùng Windows rồi khởi động lại ứng dụng từ phiên đã nhận biến mới. Máy chủ từ xa cần HTTPS. Khi chọn chữ và bấm **Dịch**, ứng dụng gửi riêng đoạn đang chọn, tối đa 5.000 ký tự, đến endpoint đó. Đóng hoặc đổi vùng chọn sẽ bỏ kết quả cũ trong giao diện. Mở sách, lưu ghi chú và chuyển gói hoạt động khi chưa cấu hình dịch hoặc khi máy offline.
+
+Để đổi nhà cung cấp, thay adapter trong `electron/translate.cjs`. Giao diện gọi cùng một API preload.
+
+## Chuyển ghi chú
+
+1. Mở sách trên máy A và chọn **Xuất ghi chú**. Lưu gói `.margin-notes.zip`.
+2. Trên máy B, mở bản sao của sách. Tên và đường dẫn có thể khác nếu byte của tệp giống hệt.
+3. Chọn **Nhập ghi chú** rồi chọn gói. Nhập lại giữ nguyên số luồng, tin nhắn và ảnh.
+
+Khi SHA-256 khác, hộp thoại hỏi có chủ đích nhập sang phiên bản đang mở hay không. Margin tìm đoạn bằng phần trích và ngữ cảnh lân cận trên toàn tài liệu. Chỉ một vị trí khớp thì mới tự gắn. Với luồng còn trong **Ghi chú chưa gắn**, mở luồng, bấm **Chọn lại vị trí**, bôi đen đoạn mới và bấm **Gắn vị trí**. Nếu nhập phiên bản khác trong cùng hồ sơ, ghi chú bản cũ vẫn gắn ở tài liệu cũ.
+
+Gói chứa manifest phiên bản 1 cùng SHA-256, ID vị trí, ID luồng, ID tác giả, tin nhắn, ID tin nhắn cha và ảnh có mã kiểm tra. App kiểm tra gói trước khi ghi và dùng giao dịch SQLite khi nhập. Ảnh ghi trong giao dịch được dọn khi giao dịch thất bại. Lần mở sau dọn ảnh mồ côi nếu tiến trình bị dừng đột ngột.
+
+Dữ liệu mặc định nằm trong thư mục Electron `userData` (thường là `%APPDATA%\Margin` trên Windows), gồm `margin.sqlite` và thư mục `images`. Có thể dùng `MARGIN_DATA_DIR` với một đường dẫn riêng để thử bằng hồ sơ độc lập.
+
+## Mã nguồn và giới hạn
+
+- `src/pdf.ts` dựng canvas PDF.js và lớp chọn chữ. Đoạn PDF lưu số trang và nhiều vùng theo tọa độ trang. Bản thử `prototype.html` dùng cùng mô-đun để kiểm tra hai câu sát nhau, xuống dòng, zoom và tải lại.
+- `src/reader.tsx` dùng react-markdown và remark-gfm. Đoạn Markdown lưu offset UTF-16 của luồng node chữ đã render, sau đó hiển thị màu chữ bằng CSS Custom Highlight. Offset độc lập với chiều rộng cửa sổ.
+- `electron/main.cjs`, `preload.cjs` và `store.cjs` xử lý truy cập tệp, IPC, SQLite và chuyển gói. Renderer được cách ly, dùng sandbox Electron và API preload giới hạn.
+- Chọn chữ PDF trong một trang. Đổi màu PDF hiện xử lý pixel nét tối trung tính bên trong các hình chữ nhật của từng phần text đã chọn. Với chữ màu trong PDF gốc, chữ xoay, ligature hoặc đồ họa tối chồng vùng chữ, màu có thể thiếu hoặc chạm phần nét lân cận. Kết quả đã được kiểm chứng trên PDF chữ đen với hai câu sát nhau và một câu xuống dòng.
+- Tệp PDF scan cần OCR ngoài ứng dụng để tạo lớp chữ. Markdown bỏ HTML thô và tài nguyên ngoài để giữ luồng đọc offline. Giới hạn tệp tài liệu 200 MiB, ảnh 10 MiB và tổng dữ liệu gói 100 MiB.
+- Bản đầu có một hồ sơ cục bộ. Ngôn ngữ giao diện là tiếng Việt.
+
+## Kiểm thử
+
+```powershell
+npm test
+npm run build
+npm run test:ui
+```
+
+`test:ui` khởi động Electron thật. Bộ kiểm thử thay kết quả hộp thoại chọn tệp và dùng hồ sơ tạm cùng HTTP localhost làm dịch vụ mô phỏng. Trên Linux cần một display X11. Có thể dùng Xvfb trong môi trường tự động. Các bài kiểm thử không cần khóa hay tài liệu riêng.
+
+Bản thử PDF.js có thể lặp lại bằng `npm run dev` ở một terminal và `npm run test:prototype` ở terminal khác. Thiết lập `CHROMIUM` tới chương trình Chromium nếu đường dẫn mặc định `/usr/bin/chromium` không phù hợp. Xem `KIEM-TRA.md` để biết kết quả thực tế và phần chưa chạy.
