@@ -208,6 +208,13 @@ function App() {
           sizes.set(target,fallback)
         }
       }
+      if(next.kind==='md') {
+        // Resolve local fonts before restoring the saved Markdown text position.
+        await Promise.allSettled([
+          document.fonts.load('18px "Margin Reading"'),
+          document.fonts.load('italic 18px "Margin Reading"')
+        ])
+      }
       await flushPosition()
       if (pdfRef.current) void pdfRef.current.destroy().catch(()=>{})
       pdfRef.current=loading

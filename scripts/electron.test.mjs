@@ -253,6 +253,29 @@ try {
   assert.deepEqual(await page.locator('[data-pdf-page="1"] .pdf-paper canvas').evaluate(canvas=>
     Array.from(canvas.getContext('2d').getImageData(100,330,1,1).data)),[103,92,71,255])
   await open('fixtures/reading.md')
+  assert(await page.locator('.markdown').evaluate(article=>{
+    const family=getComputedStyle(article).fontFamily
+    if(!family.startsWith('"Margin Reading"')) return false
+    const word='Nếu đủ điều kiện, chấp nhận mốc đó và phục hồi.'
+    const canvas=document.createElement('canvas')
+    canvas.width=850
+    canvas.height=75
+    const context=canvas.getContext('2d')
+    const rasterize=(text,font)=>{
+      context.clearRect(0,0,850,75)
+      context.font=font
+      context.fillText(text,5,48)
+      return context.getImageData(0,0,850,75).data
+    }
+    return ['400','700','italic 400'].every(style=>{
+      const font=style+' 24px "Margin Reading"'
+      if(!document.fonts.check(font,word)) return false
+      const composed=rasterize(word.normalize('NFC'),font)
+      const decomposed=rasterize(word.normalize('NFD'),font)
+      return composed.some(value=>value>0) && composed.every((value,index)=>value===decomposed[index])
+    })
+  }))
+
   await page.locator('.navigation').getByRole('button',{name:'Appendix',exact:true}).click()
   await page.locator('.markdown p').first().evaluate(p=>{
     const selection=window.getSelection()
