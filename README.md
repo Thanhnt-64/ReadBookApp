@@ -41,20 +41,24 @@ Bấm liên kết tương đối như `../hướng-dẫn/cài-đặt.md#yêu-c�
 
 Liên kết được giới hạn trong thư mục Markdown đã chọn. Với tệp mở riêng, phạm vi là thư mục chứa tệp. App báo khi liên kết không tìm thấy đích hoặc trỏ ra ngoài phạm vi.
 
-## Dịch Anh → Việt
+## Dịch Anh → Việt trên máy
 
-Margin dùng adapter LibreTranslate ở Electron main. Chuẩn bị một dịch vụ có cặp ngôn ngữ Anh–Việt. Thiết lập URL đầy đủ của endpoint `/translate` và khóa nếu máy chủ yêu cầu. Đây là ví dụ cấu hình cho dịch vụ chạy trên chính máy.
+Margin mặc định gửi yêu cầu dịch tới LibreTranslate tại `http://127.0.0.1:5000/translate`. Thiết lập một lần trên máy muốn dùng nút **Dịch**:
 
-```powershell
-$env:MARGIN_TRANSLATE_URL = 'http://localhost:5000/translate'
-# Nếu dịch vụ yêu cầu khóa
-$env:MARGIN_TRANSLATE_KEY = 'your-api-key'
-npm start
-```
+1. Cài và mở [Docker Desktop dành cho Windows](https://docs.docker.com/desktop/setup/install/windows-install/).
+2. Trong PowerShell, vào thư mục có `compose.translation.yml` và chạy:
 
-Nếu chạy bản đã cài, đặt hai biến ở cấp người dùng Windows rồi khởi động lại ứng dụng từ phiên đã nhận biến mới. Máy chủ từ xa cần HTTPS. Khi chọn chữ và bấm **Dịch**, ứng dụng gửi riêng đoạn đang chọn, tối đa 5.000 ký tự, đến endpoint đó. Đóng hoặc đổi vùng chọn sẽ bỏ kết quả cũ trong giao diện. Mở sách, lưu ghi chú và chuyển gói hoạt động khi chưa cấu hình dịch hoặc khi máy offline.
+   ```powershell
+   docker compose -f compose.translation.yml up -d
+   docker compose -f compose.translation.yml ps
+   ```
+3. Lần đầu cần Internet để tải image và mô hình Anh–Việt. Khi `ps` báo `healthy`, bôi đen chữ trong Margin rồi bấm **Dịch**. Không cần API key hay biến môi trường.
 
-Để đổi nhà cung cấp, thay adapter trong `electron/translate.cjs`. Giao diện gọi cùng một API preload.
+Mô hình được lưu trong volume Docker để dùng lại. Khi mô hình đã tải xong, phần dịch chạy offline miễn là Docker Desktop và container đang chạy. Dịch vụ chỉ mở cổng cho chính máy đó. Margin chỉ gửi đoạn đã chọn khi bạn bấm **Dịch**, tối đa 5.000 ký tự. Nếu dịch chưa chạy, bạn vẫn có thể đọc, ghi chú và chuyển gói. Người dùng bộ cài `.exe` chỉ cần Docker Desktop và tệp Compose nếu muốn bật thêm phần dịch.
+
+Xem tiến trình tải mô hình bằng `docker compose -f compose.translation.yml logs -f`. Dừng dịch vụ bằng `docker compose -f compose.translation.yml stop`.
+
+Nếu đã có LibreTranslate ở địa chỉ khác, vẫn có thể đặt `MARGIN_TRANSLATE_URL` trỏ tới endpoint `/translate` và `MARGIN_TRANSLATE_KEY` nếu dịch vụ yêu cầu. Khởi động lại Margin để nhận cấu hình. URL ngoài máy phải dùng HTTPS.
 
 ## Chuyển ghi chú
 

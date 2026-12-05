@@ -1,3 +1,5 @@
+const localEndpoint = 'http://127.0.0.1:5000/translate'
+
 class LibreTranslate {
   constructor(endpoint, key) {
     const url = new URL(endpoint)
@@ -25,10 +27,16 @@ class LibreTranslate {
 
 async function translate(text) {
   if (typeof text !== 'string' || !text.trim() || text.length > 5000) throw Error('Chọn tối đa 5.000 ký tự để dịch.')
-  if (!process.env.MARGIN_TRANSLATE_URL) throw Error('Chưa cấu hình dịch. Đặt MARGIN_TRANSLATE_URL thành URL /translate của LibreTranslate rồi mở lại Margin. Xem mục Dịch trong README.')
+  const configuredEndpoint=process.env.MARGIN_TRANSLATE_URL?.trim()
   try {
-    return await new LibreTranslate(process.env.MARGIN_TRANSLATE_URL,process.env.MARGIN_TRANSLATE_KEY).translate(text)
+    return await new LibreTranslate(configuredEndpoint || localEndpoint,configuredEndpoint ? process.env.MARGIN_TRANSLATE_KEY : undefined).translate(text)
   } catch (error) {
+    if (!configuredEndpoint && error instanceof TypeError && error.cause?.code==='ECONNREFUSED') {
+      throw Error('LibreTranslate trên máy chưa chạy. Mở Docker Desktop rồi chạy docker compose -f compose.translation.yml up -d trong thư mục Margin. Khi dịch vụ sẵn sàng, bấm Thử lại.')
+    }
+    if (!configuredEndpoint && error?.name==='TimeoutError') {
+      throw Error('LibreTranslate trên máy phản hồi quá lâu. Nếu vừa khởi động, đợi mô hình tải xong rồi bấm Thử lại.')
+    }
     throw Error('Dịch thất bại. '+(error instanceof Error ? error.message : 'Kiểm tra cấu hình dịch.'))
   }
 }

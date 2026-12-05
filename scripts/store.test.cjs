@@ -137,3 +137,29 @@ test('Resolve Markdown links relative to the open file inside its workspace',()=
     }
   } finally {rmSync(directory,{recursive:true,force:true})}
 })
+
+test('Translate through local LibreTranslate by default without an API key',async t=>{
+  const {translate}=require('../electron/translate.cjs')
+  const previousUrl=process.env.MARGIN_TRANSLATE_URL
+  const previousKey=process.env.MARGIN_TRANSLATE_KEY
+  delete process.env.MARGIN_TRANSLATE_URL
+  process.env.MARGIN_TRANSLATE_KEY='remote-key'
+  try {
+    const fetch=t.mock.method(globalThis,'fetch',async(url,options)=>{
+      assert.equal(url.href,'http://127.0.0.1:5000/translate')
+      assert.equal(options.redirect,'error')
+      assert.deepEqual(JSON.parse(options.body),{q:'Hello',source:'en',target:'vi',format:'text'})
+      return Response.json({translatedText:'Xin chào'})
+    })
+    assert.equal(await translate('Hello'),'Xin chào')
+    fetch.mock.mockImplementation(async()=>{
+      throw new TypeError('fetch failed',{cause:{code:'ECONNREFUSED'}})
+    })
+    await assert.rejects(translate('Hello'),/LibreTranslate trên máy chưa chạy/)
+  } finally {
+    if(previousUrl===undefined) delete process.env.MARGIN_TRANSLATE_URL
+    else process.env.MARGIN_TRANSLATE_URL=previousUrl
+    if(previousKey===undefined) delete process.env.MARGIN_TRANSLATE_KEY
+    else process.env.MARGIN_TRANSLATE_KEY=previousKey
+  }
+})
