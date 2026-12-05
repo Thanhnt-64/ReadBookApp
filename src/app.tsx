@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowDownToLine,ArrowUpFromLine,BookOpen,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,PanelLeft,Plus,Send,Trash2,X} from 'lucide-react'
+import {ArrowDownToLine,ArrowUpFromLine,BookOpen,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,Moon,PanelLeft,Plus,Send,Sun,Trash2,X} from 'lucide-react'
 import type {PDFDocumentProxy} from 'pdfjs-dist'
 import {openPdf} from './pdf'
 import {pdfLayout} from './pdf-layout'
@@ -18,8 +18,22 @@ const api=()=>window.margin
 const cap=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,value))
 const date=(value:string)=>new Intl.DateTimeFormat('vi-VN',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value))
 
+function markdownOffset(view:HTMLDivElement) {
+  const markdown=view.querySelector<HTMLElement>('.markdown')
+  if(!markdown) return
+  const viewport=view.getBoundingClientRect()
+  const paper=markdown.getBoundingClientRect()
+  const hit=document.caretRangeFromPoint(paper.left+Math.min(95,paper.width/3),Math.max(viewport.top+12,paper.top+30))
+  if(hit && markdown.contains(hit.startContainer)) return interval(markdown,hit).start
+}
+
 function App() {
   const [book,setBook]=useState<Book|null>(null)
+  const [dark,setDark]=useState(()=>localStorage.getItem('margin-theme')==='dark')
+  useLayoutEffect(()=>{
+    document.documentElement.dataset.theme=dark?'dark':'light'
+    localStorage.setItem('margin-theme',dark?'dark':'light')
+  },[dark])
   const [mode,setMode]=useState<ReadingMode>('pdf')
   const [folder,setFolder]=useState<{name:string;revision:number}|null>(null)
   const [activePath,setActivePath]=useState<string|undefined>()
@@ -176,14 +190,7 @@ function App() {
   },[])
   function persist(nextPage=page,nextZoom=zoom,scroll=area.current?.scrollTop ?? 0) {
     if (!book || restore.current) return
-    const markdown=area.current?.querySelector<HTMLElement>('.markdown')
-    let offset:number|undefined
-    if (markdown && area.current) {
-      const view=area.current.getBoundingClientRect()
-      const paper=markdown.getBoundingClientRect()
-      const hit=document.caretRangeFromPoint(paper.left+Math.min(95,paper.width/3),Math.max(view.top+12,paper.top+30))
-      if (hit && markdown.contains(hit.startContainer)) offset=interval(markdown,hit).start
-    }
+    const offset=area.current ? markdownOffset(area.current) : undefined
     lastWrite.current={id:book.id,value:{page:nextPage,zoom:nextZoom,scroll:Math.max(0,Math.round(scroll)),offset}}
     clearTimeout(positionTimer.current)
     positionTimer.current=setTimeout(()=>void flushPosition(),150)
@@ -340,11 +347,12 @@ function App() {
     }
     let scroll=saved.scroll
     const markdown=view.querySelector<HTMLElement>('.markdown')
-    if (markdown && saved.offset && scroll>0) {
+    if (markdown && saved.offset!==undefined && scroll>0) {
       const range=rangeAt(markdown,saved.offset,saved.offset+1)
       if (range) scroll=view.scrollTop+range.getBoundingClientRect().top-view.getBoundingClientRect().top-16
     }
     view.scrollTop=scroll
+    if(markdown) persist(1,zoom,view.scrollTop)
   },[book,pdf,layout,zoom])
 
   useLayoutEffect(()=>{
@@ -442,6 +450,9 @@ function App() {
     if(next===zoom || !area.current) return
     const position=layout?.position(area.current.scrollTop)
     if(position) restore.current={page:position.page,scroll:position.scroll*next/zoom,zoom:next}
+    else if(book?.kind==='md') restore.current={
+      page:1,scroll:area.current.scrollTop,offset:markdownOffset(area.current),zoom:next
+    }
     clearSelection();setZoom(next)
   }
   async function translateSelection() {
@@ -567,6 +578,10 @@ function App() {
       </div>
       <div className="top-book">{book&&<><FileText size={16}/><span title={activePath??book.name}>{activePath??book.name}</span></>}</div>
       <div className="top-actions">
+        <button className="icon" title={dark?'Chuyển sang giao diện sáng':'Chuyển sang giao diện tối'}
+          aria-label={dark?'Chuyển sang giao diện sáng':'Chuyển sang giao diện tối'} onClick={()=>setDark(value=>!value)}>
+          {dark?<Sun size={18}/>:<Moon size={18}/>}
+        </button>
         {book&&<div className="notes-index">
           <button className="icon" title="Tất cả ghi chú" aria-label="Tất cả ghi chú"
             aria-expanded={notesOpen} aria-controls="notes-index-list" onClick={()=>setNotesOpen(open=>!open)}>
@@ -623,11 +638,11 @@ function App() {
             {mode==='md'&&<button className="icon" title="Quay lại" disabled={!history.length||busy||saving} onClick={()=>void goBack()}><ChevronLeft size={18}/></button>}
             <span>{book ? (pdf?'Tài liệu PDF':'Tài liệu Markdown') : 'Thư viện cá nhân'}</span>
           </div>
-          {pdf&&<div className="pdf-tools">
-            <button className="icon" title="Trang trước" disabled={page<=1} onClick={()=>changePage(page-1)}><ChevronLeft size={19}/></button>
+          {book&&<div className="pdf-tools">
+            {pdf&&<><button className="icon" title="Trang trước" disabled={page<=1} onClick={()=>changePage(page-1)}><ChevronLeft size={19}/></button>
             <span className="page-number">{page} <em>/ {pdf.numPages}</em></span>
             <button className="icon" title="Trang sau" disabled={page>=pdf.numPages} onClick={()=>changePage(page+1)}><ChevronRight size={19}/></button>
-            <span className="divider"/>
+            <span className="divider"/></>}
             <button className="icon" title="Thu nhỏ" disabled={zoom<=.5} onClick={()=>changeZoom(zoom-.15)}><Minus size={17}/></button>
             <button className="zoom" title="Về 100%" onClick={()=>changeZoom(1)}>{Math.round(zoom*100)}%</button>
             <button className="icon" title="Phóng to" disabled={zoom>=2.5} onClick={()=>changeZoom(zoom+.15)}><Plus size={17}/></button>
@@ -644,7 +659,7 @@ function App() {
           readPdfPosition(view)
         }}>
           {pdf&&layout&&<PdfDocument key={book!.id} pdf={pdf} layout={layout} scroll={pdfScroll} viewportHeight={viewportHeight} zoom={zoom} onMeasure={onMeasure} threads={threads} capture={capture} activate={activate}/>}
-          {book?.kind==='md'&&<MdReader key={book.id} source={source} threads={threads} capture={capture} activate={activate} headings={setHeadings} navigate={href=>void followMarkdownLink(href)}/>}
+          {book?.kind==='md'&&<MdReader key={book.id} source={source} zoom={zoom} threads={threads} capture={capture} activate={activate} headings={setHeadings} navigate={href=>void followMarkdownLink(href)}/>}
           {!book&&<section className="welcome">
             <div className="welcome-icon"><BookOpen size={34} strokeWidth={1.45}/></div>
             <h1>Không gian đọc của bạn</h1>

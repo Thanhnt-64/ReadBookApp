@@ -40,7 +40,7 @@ function useCapture(root:React.RefObject<HTMLElement|null>,anchor:(range:Range)=
   },[root,anchor,capture,enabled])
 }
 
-export function MdReader({source,threads,capture,activate,headings,navigate}:{source:string;headings:(items:Heading[])=>void;navigate:(href:string)=>void}&Common) {
+export function MdReader({source,zoom,threads,capture,activate,headings,navigate}:{source:string;zoom:number;headings:(items:Heading[])=>void;navigate:(href:string)=>void}&Common) {
   const root=useRef<HTMLElement>(null)
   useLayoutEffect(()=>{
     const elements=[...root.current!.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')]
@@ -63,7 +63,7 @@ export function MdReader({source,threads,capture,activate,headings,navigate}:{so
     return ()=>{CSS.highlights.delete('margin-0');CSS.highlights.delete('margin-1')}
   },[source,threads])
   useCapture(root,range=>mdAnchor(root.current!,range),capture)
-  return <article className="markdown paper" ref={root} onClick={event=>{
+  return <article className="markdown paper" style={{fontSize:18*zoom}} ref={root} onClick={event=>{
     const selection=window.getSelection()
     if (selection && !selection.isCollapsed) return
     const textRoot=root.current!

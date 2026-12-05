@@ -31,6 +31,10 @@ Electron Builder tạo bộ cài NSIS trong `release`. Theo mặc định công 
 - Trang PDF thiếu lớp chữ vẫn hiển thị bình thường. Margin báo khi các thao tác theo đoạn cần OCR.
 - Margin lưu trang, zoom và vị trí cuộn. Khi mở PDF, trang đang đọc được ưu tiên cùng các trang lân cận. Kích thước trang được đọc dần và lưu cục bộ theo SHA-256, nên cache vẫn dùng được khi đổi tên tệp. Khi chọn một ghi chú ở xa, trang của ghi chú được nạp trực tiếp. Với Markdown, ứng dụng lưu thêm vị trí ký tự gần đầu vùng đọc để khôi phục khi cách xuống dòng thay đổi.
 
+### Giao diện và cỡ chữ
+
+Bấm biểu tượng mặt trăng hoặc mặt trời trên thanh trên cùng để đổi giao diện. Trang PDF giữ màu gốc của tài liệu. Dùng **+**, **−** hoặc nút phần trăm trên thanh đọc để đổi zoom và về 100%. Với Markdown, zoom đổi cỡ chữ trong vùng đọc và được lưu riêng theo tệp.
+
 ### Liên kết Markdown
 
 Bấm liên kết tương đối như `../hướng-dẫn/cài-đặt.md#yêu-cầu` để mở tệp đích và nhảy đến heading. Liên kết dạng `#heading` nhảy trong cùng tệp. Tên heading trong link theo quy tắc GitHub Markdown. Nút **Quay lại** trở về tệp và vị trí cuộn trước khi bấm link.
