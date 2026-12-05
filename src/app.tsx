@@ -1,11 +1,12 @@
-import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {ArrowDownToLine,ArrowUpFromLine,BookOpen,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,PanelLeft,Plus,Send,Trash2,X} from 'lucide-react'
 import type {PDFDocumentProxy} from 'pdfjs-dist'
 import {openPdf} from './pdf'
-import {findPdfAnchor,MdReader,messageOf,outline,PdfDocument,pdfPageSizes,Thumbnail,type Heading,type PdfPageSize} from './reader'
+import {pdfLayout} from './pdf-layout'
+import {findPdfAnchor,MdReader,messageOf,outline,PdfDocument,Thumbnail,type Heading} from './reader'
 import {interval,nextColor,rangeAt,sameAnchor,uniqueMatches} from './text'
-import type {Anchor,Book,Draft,Thread} from './types'
+import type {Anchor,Book,Draft,PdfPageMeasurement,PdfPageSize,Thread} from './types'
 import './style.css'
 
 type Selection={anchor:Anchor;x:number;y:number;above:number}
@@ -16,7 +17,10 @@ const date=(value:string)=>new Intl.DateTimeFormat('vi-VN',{dateStyle:'medium',t
 function App() {
   const [book,setBook]=useState<Book|null>(null)
   const [pdf,setPdf]=useState<PDFDocumentProxy|null>(null)
-  const [pdfSizes,setPdfSizes]=useState<PdfPageSize[]>([])
+  const [pdfFallback,setPdfFallback]=useState<PdfPageSize|null>(null)
+  const [pdfSizes,setPdfSizes]=useState(new Map<number,PdfPageSize>())
+  const [pdfScroll,setPdfScroll]=useState(0)
+  const [viewportHeight,setViewportHeight]=useState(0)
   const [source,setSource]=useState('')
   const [headings,setHeadings]=useState<Heading[]>([])
   const [recent,setRecent]=useState<{id:string;name:string}[]>([])
@@ -48,6 +52,79 @@ function App() {
   const editor=useRef<HTMLTextAreaElement>(null)
   const notesEnd=useRef<HTMLDivElement>(null)
   const bookRef=useRef<Book|null>(null)
+  const measured=useRef(new Map<number,PdfPageSize>())
+  const adjustedScroll=useRef<{top:number;left:number}|null>(null)
+  const layout=useMemo(()=>pdf && pdfFallback ? pdfLayout(pdf.numPages,pdfFallback,pdfSizes,zoom,viewportHeight) : null,
+    [pdf,pdfFallback,pdfSizes,zoom,viewportHeight])
+  const layoutRef=useRef({layout,zoom})
+  useLayoutEffect(()=>{layoutRef.current={layout,zoom}},[layout,zoom])
+  useLayoutEffect(()=>{
+    const view=area.current
+    if(!view) return
+    let height=0
+    const observer=new ResizeObserver(([entry])=>{
+      if(entry.contentRect.height===height) return
+      height=entry.contentRect.height
+      const current=layoutRef.current
+      if(current.layout && !restore.current) restore.current={...current.layout.position(view.scrollTop),zoom:current.zoom}
+      setViewportHeight(height)
+    })
+    observer.observe(view)
+    return ()=>observer.disconnect()
+  },[])
+
+  const recordSizes=useCallback((rows:PdfPageMeasurement[])=>{
+    if(!book || !layout) return
+    const fresh=rows.filter(row=>!measured.current.has(row.page))
+    if(!fresh.length) return
+    for(const row of fresh) measured.current.set(row.page,row)
+    void api().savePdfSizes(book.id,fresh).catch(()=>{})
+    const changed=fresh.filter(row=>{
+      const size=layout.size(row.page)
+      return row.width!==size.width || row.height!==size.height
+    })
+    if(changed.length) {
+      if(area.current && !restore.current) restore.current={...layout.position(area.current.scrollTop),zoom}
+      setPdfSizes(previous=>{
+        const next=new Map(previous)
+        for(const row of changed) next.set(row.page,row)
+        return next
+      })
+    }
+  },[book,layout,zoom])
+  const recordSizesRef=useRef(recordSizes)
+  useLayoutEffect(()=>{recordSizesRef.current=recordSizes},[recordSizes])
+  const onMeasure=useCallback((size:PdfPageMeasurement)=>recordSizesRef.current([size]),[])
+
+  useEffect(()=>{
+    if(!pdf || !book) return
+    const known=measured.current
+    let cursor=1
+    let cancelled=false
+    let timer:ReturnType<typeof setTimeout>
+    let idle:number
+    function schedule(delay:number) {
+      timer=setTimeout(()=>{
+        idle=window.requestIdleCallback(()=>void indexBatch(),{timeout:500})
+      },delay)
+    }
+    const indexBatch=async()=>{
+      const pages:number[]=[]
+      while(cursor<=pdf.numPages && pages.length<16) {
+        if(!known.has(cursor)) pages.push(cursor)
+        cursor++
+      }
+      const batch=await Promise.allSettled(pages.map(async page=>{
+        const {width,height}=(await pdf.getPage(page)).getViewport({scale:1})
+        return {page,width,height}
+      }))
+      if(cancelled || bookRef.current!==book) return
+      recordSizesRef.current(batch.flatMap(result=>result.status==='fulfilled'?[result.value]:[]))
+      if(cursor<=pdf.numPages) schedule(50)
+    }
+    if(known.size<pdf.numPages) schedule(300)
+    return ()=>{cancelled=true;clearTimeout(timer);window.cancelIdleCallback(idle)}
+  },[book,pdf])
 
   const refresh=()=>{if(api()) void api().recent().then(setRecent).catch(e=>setNotice(messageOf(e)))}
   useEffect(()=>{refresh()},[])
@@ -75,7 +152,15 @@ function App() {
     else if(write) return api().position(write.id,write.value).catch(()=>{})
   }
   useEffect(()=>{
-    const flushOnClose=()=>flushPosition(true)
+    const flushOnClose=()=>{
+      const current=layoutRef.current
+      const openBook=bookRef.current
+      if(openBook?.kind==='pdf' && current.layout && area.current) {
+        const position=current.layout.position(area.current.scrollTop)
+        lastWrite.current={id:openBook.id,value:{page:position.page,scroll:Math.round(position.scroll),zoom:current.zoom}}
+      }
+      flushPosition(true)
+    }
     window.addEventListener('beforeunload',flushOnClose)
     return ()=>window.removeEventListener('beforeunload',flushOnClose)
   },[])
@@ -104,20 +189,44 @@ function App() {
       const next=await api().open(id)
       if (!next) return
       let doc:PDFDocumentProxy|null=null
-      let sizes:PdfPageSize[]=[]
+      let fallback:PdfPageSize|null=null
+      const sizes=new Map<number,PdfPageSize>()
+      let firstMeasurement:PdfPageMeasurement|undefined
+      let target=1
       if (next.kind==='pdf') {
         loading=openPdf(next.data)
         doc=await loading.promise
-        sizes=await pdfPageSizes(doc)
+        target=cap(next.position.page,1,doc.numPages)
+        for(const {page,width,height} of next.pdfSizes ?? []) {
+          if(page<=doc.numPages) sizes.set(page,{width,height})
+        }
+        fallback=sizes.get(target) ?? null
+        if(!fallback) {
+          const {width,height}=(await doc.getPage(target)).getViewport({scale:1})
+          firstMeasurement={page:target,width,height}
+          fallback=firstMeasurement
+          sizes.set(target,fallback)
+        }
       }
       await flushPosition()
       if (pdfRef.current) void pdfRef.current.destroy().catch(()=>{})
       pdfRef.current=loading
       bookRef.current=next
       restore.current=next.position
-      setPage(cap(next.position.page,1,doc?.numPages ?? 1));setZoom(next.position.zoom)
+      measured.current=sizes
+      adjustedScroll.current=null
+      const overrides=new Map<number,PdfPageSize>()
+      if(doc && fallback) {
+        for(const [number,size] of sizes) {
+          if(size.width!==fallback.width || size.height!==fallback.height) overrides.set(number,size)
+        }
+        const initial=pdfLayout(doc.numPages,fallback,overrides,next.position.zoom,viewportHeight)
+        setPdfScroll(initial.scrollTo(target,next.position.scroll))
+        if(firstMeasurement) void api().savePdfSizes(next.id,[firstMeasurement]).catch(()=>{})
+      }
+      setPage(target);setZoom(next.position.zoom)
       setHeadings([]);setThreads(next.threads);closeNotes();clearSelection();setTab('toc')
-      setPdf(doc);setPdfSizes(sizes);setSource(doc?'':new TextDecoder().decode(next.data));setBook(next)
+      setPdf(doc);setPdfFallback(fallback);setPdfSizes(overrides);setSource(doc?'':new TextDecoder().decode(next.data));setBook(next)
       if(doc) void outline(doc).then(items=>{if(bookRef.current===next)setHeadings(items)}).catch(()=>{})
       refresh()
     } catch(error) {
@@ -126,28 +235,12 @@ function App() {
     } finally {setBusy(false)}
   }
 
-  function pdfViewportTop(view:HTMLDivElement) {
-    return view.getBoundingClientRect().top+parseFloat(getComputedStyle(view).paddingTop)
-  }
-
-  function pdfPosition(view:HTMLDivElement) {
-    const slots=view.querySelector('.pdf-document')?.children
-    if (!slots?.length) return null
-    const top=pdfViewportTop(view)
-    let first=0, last=slots.length-1
-    while(first<last) {
-      const middle=Math.ceil((first+last)/2)
-      if(slots[middle].getBoundingClientRect().top<=top+1)first=middle
-      else last=middle-1
-    }
-    return {page:first+1,scroll:Math.max(0,top-slots[first].getBoundingClientRect().top)}
-  }
-
-  function scrollToPdfPage(view:HTMLDivElement,number:number,offset=0) {
-    const slot=view.querySelector('.pdf-document')?.children[number-1]
-    if (!slot) return
-    const rect=slot.getBoundingClientRect()
-    view.scrollTop+=rect.top-pdfViewportTop(view)+Math.min(offset,Math.max(0,rect.height-1))
+  function readPdfPosition(view:HTMLDivElement) {
+    if(!layout) return
+    setPdfScroll(view.scrollTop)
+    const position=layout.position(view.scrollTop)
+    setPage(position.page)
+    persist(position.page,zoom,position.scroll)
   }
 
   useLayoutEffect(()=>{
@@ -155,14 +248,11 @@ function App() {
     const view=area.current
     if (!view||!book||!saved) return
     restore.current=null
-    if(pdf) {
-      const target=cap(saved.page,1,pdf.numPages)
-      scrollToPdfPage(view,target,saved.scroll)
-      const position=pdfPosition(view)
-      if(position) {
-        setPage(position.page)
-        persist(position.page,zoom,position.scroll)
-      }
+    if(pdf && layout) {
+      const oldTop=view.scrollTop
+      view.scrollTop=layout.scrollTo(cap(saved.page,1,pdf.numPages),saved.scroll)
+      if(view.scrollTop!==oldTop) adjustedScroll.current={top:view.scrollTop,left:view.scrollLeft}
+      readPdfPosition(view)
       return
     }
     let scroll=saved.scroll
@@ -172,7 +262,7 @@ function App() {
       if (range) scroll=view.scrollTop+range.getBoundingClientRect().top-view.getBoundingClientRect().top-16
     }
     view.scrollTop=scroll
-  },[book,pdf,zoom])
+  },[book,pdf,layout,zoom])
 
   const capture=useCallback((anchor:Anchor,rect:DOMRect)=>{
     translateEpoch.current++
@@ -188,10 +278,11 @@ function App() {
 
   function changePage(value:number) {
     const view=area.current
-    if (!pdf || !view) return
+    if(!pdf || !layout || !view) return
     const next=cap(value,1,pdf.numPages)
-    scrollToPdfPage(view,next)
-    clearSelection();setPage(next);persist(next,zoom,0)
+    if(restore.current) restore.current={page:next,scroll:0,zoom}
+    view.scrollTop=layout.scrollTo(next,0)
+    clearSelection();readPdfPosition(view)
   }
   function openListedNote(thread:Thread) {
     setNotesOpen(false)
@@ -230,7 +321,7 @@ function App() {
         const bounds=view.getBoundingClientRect()
         const pageStart=slot ? slot.getBoundingClientRect().top-bounds.top-parseFloat(getComputedStyle(view).paddingTop) : -Infinity
         view.scrollBy({
-          top:Math.max(pageStart,rect.top-bounds.top-view.clientHeight/2),
+          top:Math.max(pageStart,rect.top-bounds.top-view.clientHeight/2)/(slot ? (layout?.scale ?? 1) : 1),
           left:rect.left<bounds.left || rect.right>bounds.left+view.clientWidth
             ? rect.left-bounds.left-24 : 0
         })
@@ -242,7 +333,7 @@ function App() {
     const observer=new MutationObserver(reveal)
     observer.observe(slot,{childList:true,subtree:true})
     return ()=>observer.disconnect()
-  },[noteJump,page])
+  },[noteJump,page,layout])
 
   function goHeading(target:number) {
     if (pdf) changePage(target)
@@ -252,7 +343,7 @@ function App() {
   function changeZoom(value:number) {
     const next=cap(Math.round(value*100)/100,.5,2.5)
     if(next===zoom || !area.current) return
-    const position=pdfPosition(area.current)
+    const position=layout?.position(area.current.scrollTop)
     if(position) restore.current={page:position.page,scroll:position.scroll*next/zoom,zoom:next}
     clearSelection();setZoom(next)
   }
@@ -435,12 +526,15 @@ function App() {
           {book&&<div className="reader-label right-label"><span className="local-dot"/>Lưu cục bộ</div>}
         </div>
         <div className="reading-area" ref={area} onScroll={()=>{
+          const view=area.current!
+          const adjusted=adjustedScroll.current
+          adjustedScroll.current=null
+          if(adjusted?.top===view.scrollTop && adjusted.left===view.scrollLeft) return
           clearSelection()
           if(!pdf) {persist();return}
-          const position=pdfPosition(area.current!)
-          if(position) {setPage(position.page);persist(position.page,zoom,position.scroll)}
+          readPdfPosition(view)
         }}>
-          {pdf&&<PdfDocument key={book!.id} pdf={pdf} sizes={pdfSizes} number={page} zoom={zoom} scrollRoot={area} threads={threads} capture={capture} activate={activate}/>}
+          {pdf&&layout&&<PdfDocument key={book!.id} pdf={pdf} layout={layout} scroll={pdfScroll} viewportHeight={viewportHeight} zoom={zoom} onMeasure={onMeasure} threads={threads} capture={capture} activate={activate}/>}
           {book?.kind==='md'&&<MdReader key={book.id} source={source} threads={threads} capture={capture} activate={activate} headings={setHeadings}/>}
           {!book&&<section className="welcome">
             <div className="welcome-icon"><BookOpen size={34} strokeWidth={1.45}/></div>

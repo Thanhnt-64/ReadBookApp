@@ -1,3 +1,5 @@
+import type {pdfLayout} from './pdf-layout'
+import type {PdfPageMeasurement} from './types'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import type {PDFDocumentProxy, PDFPageProxy} from 'pdfjs-dist'
 import Markdown from 'react-markdown'
@@ -80,50 +82,26 @@ export function MdReader({source,threads,capture,activate,headings}:{source:stri
   </article>
 }
 
-export type PdfPageSize = {width:number; height:number}
-
-export async function pdfPageSizes(pdf:PDFDocumentProxy):Promise<PdfPageSize[]> {
-  const sizes:PdfPageSize[]=[]
-  for (let start=1;start<=pdf.numPages;start+=16) {
-    const batch=Array.from({length:Math.min(16,pdf.numPages-start+1)},(_,index)=>start+index)
-    sizes.push(...await Promise.all(batch.map(async number=>{
-      const {width,height}=(await pdf.getPage(number)).getViewport({scale:1})
-      return {width,height}
-    })))
-  }
-  return sizes
-}
-
-export function PdfDocument({pdf,sizes,number,zoom,scrollRoot,threads,capture,activate}:{
-  pdf:PDFDocumentProxy; sizes:PdfPageSize[]; number:number; zoom:number; scrollRoot:React.RefObject<HTMLDivElement|null>
+export function PdfDocument({pdf,layout,scroll,viewportHeight,zoom,onMeasure,threads,capture,activate}:{
+  pdf:PDFDocumentProxy; layout:ReturnType<typeof pdfLayout>; scroll:number; viewportHeight:number; zoom:number
+  onMeasure:(size:PdfPageMeasurement)=>void
 }&Common) {
-  const root=useRef<HTMLDivElement>(null)
-  const [nearby,setNearby]=useState(new Set<number>())
-  useLayoutEffect(()=>{
-    const observer=new IntersectionObserver(entries=>{
-      setNearby(previous=>{
-        const next=new Set(previous)
-        for (const entry of entries) {
-          const page=Number((entry.target as HTMLElement).dataset.pdfPage)
-          if(entry.isIntersecting)next.add(page)
-          else next.delete(page)
-        }
-        return next
-      })
-    },{root:scrollRoot.current,rootMargin:'600px 0px'})
-    for (const slot of root.current!.children) observer.observe(slot)
-    return ()=>observer.disconnect()
-  },[sizes,scrollRoot])
-  return <div className="pdf-document" ref={root}>
-    {sizes.map(({width,height},i)=><div className="pdf-slot" key={i} data-pdf-page={i+1}
-      aria-label={'Trang '+(i+1)} style={{width:width*zoom,height:height*zoom}}>
-      {((Math.abs(i+1-number)<=1)||nearby.has(i+1))&&
-        <PdfReader pdf={pdf} number={i+1} zoom={zoom} threads={threads} capture={capture} activate={activate}/>}
-    </div>)}
+  const logical=scroll*layout.scale
+  const first=layout.pageAt(Math.max(0,logical-600))
+  const last=layout.pageAt(logical+viewportHeight+600)
+  return <div className="pdf-document" style={{height:layout.height,minWidth:`max(100%, ${layout.width}px)`}}>
+    {Array.from({length:last-first+1},(_,index)=>{
+      const number=first+index
+      const {width,height}=layout.size(number)
+      return <div className="pdf-slot" key={number} data-pdf-page={number} aria-label={'Trang '+number}
+        style={{width:width*zoom,height:height*zoom,top:layout.top(number)+scroll-logical}}>
+        <PdfReader pdf={pdf} number={number} zoom={zoom} onMeasure={onMeasure} threads={threads} capture={capture} activate={activate}/>
+      </div>
+    })}
   </div>
 }
 
-export function PdfReader({pdf,number,zoom,threads,capture,activate}:{pdf:PDFDocumentProxy;number:number;zoom:number}&Common) {
+function PdfReader({pdf,number,zoom,onMeasure,threads,capture,activate}:{pdf:PDFDocumentProxy;number:number;zoom:number;onMeasure:(size:PdfPageMeasurement)=>void}&Common) {
   const root=useRef<HTMLDivElement>(null)
   const canvas=useRef<HTMLCanvasElement>(null)
   const layer=useRef<HTMLDivElement>(null)
@@ -133,6 +111,12 @@ export function PdfReader({pdf,number,zoom,threads,capture,activate}:{pdf:PDFDoc
   const [hasText,setHasText]=useState<boolean|null>(null)
   const [error,setError]=useState('')
   const [links,setLinks]=useState<{rect:Rect;thread:Thread}[]>([])
+
+  useLayoutEffect(()=>{
+    if(!page) return
+    const {width,height}=page.getViewport({scale:1})
+    onMeasure({page:number,width,height})
+  },[page,number,onMeasure])
 
   useEffect(()=>{
     let disposed=false

@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('margin',{
   flushPosition:(id,p)=>ipcRenderer.sendSync('margin:flush-position',id,p),
   save:input=>invoke('save',input),
   deleteMessage:(id,thread,message)=>invoke('delete-message',id,thread,message),
+  savePdfSizes:(id,sizes)=>invoke('save-pdf-sizes',id,sizes),
   image:()=>invoke('image'),
   translate:text=>invoke('translate',text),
   exportNotes:id=>invoke('export',id),

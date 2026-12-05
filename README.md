@@ -29,7 +29,7 @@ Electron Builder tạo bộ cài NSIS trong `release`. Theo mặc định công 
 - Bấm biểu tượng **Tất cả ghi chú** trên thanh trên cùng để xem các luồng đã lưu của sách hiện tại. Chọn một mục để mở luồng và chuyển đến đoạn đã đánh dấu. Luồng chưa gắn vị trí vẫn mở được từ danh sách.
 - Chọn **Xóa** dưới tin nhắn rồi xác nhận. Ảnh của tin nhắn bị xóa cùng tin nhắn, còn các câu trả lời vẫn ở trong luồng. Nếu xóa tin nhắn cuối, luồng và màu chữ của đoạn cũng được gỡ.
 - Trang PDF thiếu lớp chữ vẫn hiển thị bình thường. Margin báo khi các thao tác theo đoạn cần OCR.
-- Margin lưu trang, zoom và vị trí cuộn. Với Markdown, ứng dụng lưu thêm vị trí ký tự gần đầu vùng đọc để khôi phục khi cách xuống dòng thay đổi.
+- Margin lưu trang, zoom và vị trí cuộn. Khi mở PDF, trang đang đọc được ưu tiên cùng các trang lân cận. Kích thước trang được đọc dần và lưu cục bộ theo SHA-256, nên cache vẫn dùng được khi đổi tên tệp. Khi chọn một ghi chú ở xa, trang của ghi chú được nạp trực tiếp. Với Markdown, ứng dụng lưu thêm vị trí ký tự gần đầu vùng đọc để khôi phục khi cách xuống dòng thay đổi.
 
 ## Dịch Anh → Việt
 

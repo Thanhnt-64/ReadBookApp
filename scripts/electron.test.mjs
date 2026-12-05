@@ -92,6 +92,40 @@ async function assertInk() {
   })
   assert(counts.every(count=>count>100),JSON.stringify(counts))
 }
+function longPdf(count) {
+  const groupSize=100
+  const groups=Math.ceil(count/groupSize)
+  const firstPage=8+groups
+  const lastPage=firstPage+count-1
+  const groupRefs=Array.from({length:groups},(_,i)=>(8+i)+' 0 R').join(' ')
+  const text='BT /F1 18 Tf 55 530 Td (Reading marker) Tj ET'
+  const objects=[
+    '<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>',
+    `<< /Type /Pages /Kids [${groupRefs}] /Count ${count} >>`,
+    '<< /Type /Outlines /First 4 0 R /Last 5 0 R /Count 2 >>',
+    `<< /Title (Start) /Parent 3 0 R /Next 5 0 R /Dest [${firstPage} 0 R /Fit] >>`,
+    `<< /Title (End) /Parent 3 0 R /Prev 4 0 R /Dest [${lastPage} 0 R /Fit] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`
+  ]
+  for(let group=0;group<groups;group++) {
+    const size=Math.min(groupSize,count-group*groupSize)
+    const refs=Array.from({length:size},(_,i)=>(firstPage+group*groupSize+i)+' 0 R').join(' ')
+    objects.push(`<< /Type /Pages /Parent 2 0 R /Kids [${refs}] /Count ${size} >>`)
+  }
+  for(let i=0;i<count;i++) {
+    const height=i%2===0 ? 792 : 842
+    objects.push(`<< /Type /Page /Parent ${8+Math.floor(i/groupSize)} 0 R /MediaBox [0 0 612 ${height}] /Resources << /Font << /F1 6 0 R >> >> /Contents 7 0 R >>`)
+  }
+  let pdf='%PDF-1.4\n'
+  const offsets=['0000000000 65535 f \n']
+  for(const [i,value] of objects.entries()) {
+    offsets.push(String(pdf.length).padStart(10,'0')+' 00000 n \n')
+    pdf+=`${i+1} 0 obj\n${value}\nendobj\n`
+  }
+  return pdf+`xref\n0 ${offsets.length}\n${offsets.join('')}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`
+}
+
 try {
   await writeFile(picture,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2QAAAAASUVORK5CYII=','base64'))
   await copyFile('fixtures/reading.pdf',renamed)
@@ -293,6 +327,52 @@ try {
     const reader=paragraph.closest('.reading-area').getBoundingClientRect()
     return passage.top>=reader.top && passage.bottom<=reader.bottom
   }))
+  const largeBook=path.join(root,'large.pdf')
+  await writeFile(largeBook,longPdf(19000))
+  const startOpen=performance.now()
+  await open(largeBook)
+  console.log('19,000-page PDF first page rendered in',Math.round(performance.now()-startOpen),'ms')
+  assert((await page.locator('.pdf-slot').count())<12)
+  await page.getByRole('button',{name:/End.*19000/}).click()
+  await page.locator('.page-number').getByText('19000 / 19000').waitFor()
+  const farPage=page.locator('[data-pdf-page="19000"]')
+  await farPage.locator('.pdf-paper[aria-busy="false"]').waitFor()
+  await farPage.getByText('Reading marker',{exact:true}).evaluate(span=>{
+    const range=document.createRange()
+    range.selectNodeContents(span)
+    const selection=window.getSelection()
+    selection.removeAllRanges();selection.addRange(range)
+    span.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}))
+  })
+  await page.locator('.selection-actions').getByRole('button',{name:'Ghi chú'}).click()
+  await save('Ghi chú ở trang 19000')
+  await closeNotes()
+  for(let i=0;i<10;i++) await page.getByTitle('Phóng to').click()
+  await page.getByRole('button',{name:'250%',exact:true}).waitFor()
+  await page.getByRole('button',{name:/Start.*1/}).click()
+  await page.locator('.page-number').getByText('1 / 19000').waitFor()
+  await noteIndex.click()
+  const startJump=performance.now()
+  await listedNotes.getByRole('button',{name:/Ghi chú ở trang 19000/}).click()
+  await page.locator('.thread-panel').getByText('Ghi chú ở trang 19000').waitFor()
+  await page.locator('.page-number').getByText('19000 / 19000').waitFor()
+  await page.waitForFunction(()=>{
+    const marker=document.querySelector('[data-pdf-page="19000"] [data-note-anchor]')
+    if(!marker) return false
+    const rect=marker.getBoundingClientRect()
+    const view=document.querySelector('.reading-area').getBoundingClientRect()
+    return rect.top>=view.top && rect.bottom<=view.bottom && rect.right<=view.right
+  })
+  console.log('Highlighted note reached across 18,999 pages in',Math.round(performance.now()-startJump),'ms')
+  assert((await page.locator('.pdf-slot').count())<12)
+  await app.close()
+  await launch('b')
+  const startReopen=performance.now()
+  await page.locator('.recent-welcome').getByRole('button',{name:'large.pdf'}).click()
+  await page.locator('.page-number').getByText('19000 / 19000').waitFor()
+  await page.locator('[data-pdf-page="19000"] [data-note-anchor]').waitFor()
+  await page.getByRole('button',{name:'250%',exact:true}).waitFor()
+  console.log('19,000-page PDF saved page rendered on reopen in',Math.round(performance.now()-startReopen),'ms')
   console.log('PASS Electron: note index and jumps in PDF/Markdown, continuous PDF scrolling and restoration, note deletion and attachment cleanup, outline, thumbnails, translation pending/success/error, both PDF colors/clicks, reply/image, zoom/restart, transfer and duplicate import, automatic and manual edition reattachment, scan warning and Markdown resize.')
 } finally {
   await app?.close().catch(()=>{})

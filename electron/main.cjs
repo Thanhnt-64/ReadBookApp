@@ -54,6 +54,7 @@ app.whenReady().then(()=>{
       event.returnValue=false
     }
   })
+  handle('save-pdf-sizes',(id,sizes)=>store.savePdfSizes(id,sizes))
   handle('image',async ()=>{
     const chosen = await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Ảnh',extensions:['png','jpg','jpeg','webp']}]})
     if (chosen.canceled) return null

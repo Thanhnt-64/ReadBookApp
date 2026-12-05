@@ -60,6 +60,8 @@ class Store {
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS document(id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, position TEXT NOT NULL, opened INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS pdf_page_size_v1(document_id TEXT NOT NULL REFERENCES document(id), page INTEGER NOT NULL,
+        width REAL NOT NULL, height REAL NOT NULL, PRIMARY KEY(document_id,page));
       CREATE TABLE IF NOT EXISTS profile(id TEXT PRIMARY KEY, name TEXT NOT NULL, local INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS anchor(id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES document(id), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS thread(id TEXT PRIMARY KEY, anchor_id TEXT UNIQUE NOT NULL REFERENCES anchor(id));
@@ -116,7 +118,17 @@ class Store {
     check(!previous || previous.kind === kind,'Phần mở rộng không khớp với bản đã lưu.')
     this.run('INSERT INTO document VALUES(?,?,?,?,?,?,?) ON CONFLICT(hash) DO UPDATE SET path=excluded.path,name=excluded.name,opened=excluded.opened',
       id,digest,kind,name,file,JSON.stringify(position),Date.now())
-    return {id,name,kind,position,data:new Uint8Array(data),threads:this.threads(id,true)}
+    const pdfSizes=kind==='pdf' ? this.all('SELECT page,width,height FROM pdf_page_size_v1 WHERE document_id=? ORDER BY page',id) : undefined
+    return {id,name,kind,position,data:new Uint8Array(data),threads:this.threads(id,true),pdfSizes}
+  }
+  savePdfSizes(id,sizes) {
+    check(this.doc(id).kind==='pdf' && Array.isArray(sizes) && sizes.length<=64)
+    const dimension=value=>Number.isFinite(value) && value>0 && value<=1e9
+    check(sizes.every(size=>size && natural(size.page) && size.page>0 && dimension(size.width) && dimension(size.height)))
+    this.tx(()=>{
+      const insert=this.db.prepare('INSERT OR REPLACE INTO pdf_page_size_v1(document_id,page,width,height) VALUES(?,?,?,?)')
+      for(const {page,width,height} of sizes) insert.run(id,page,width,height)
+    })
   }
   position(id,p) {
     this.doc(id)

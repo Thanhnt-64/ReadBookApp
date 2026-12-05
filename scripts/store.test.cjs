@@ -83,3 +83,28 @@ test('Persist position, messages and images; transfer by hash and roll back inva
     reopened.db.close(); b.db.close(); c.db.close()
   } finally {rmSync(root,{recursive:true,force:true})}
 })
+
+test('Reuse cached PDF dimensions across restarts and paths for identical files',()=>{
+  const root=mkdtempSync(path.join(tmpdir(),'margin-pdf-sizes-'))
+  let store
+  try {
+    store=new Store(path.join(root,'profile'))
+    const book=store.open('fixtures/reading.pdf')
+    const first={page:1,width:612,height:792}
+    const second={page:2,width:612,height:842}
+    assert.deepEqual(book.pdfSizes,[])
+    store.savePdfSizes(book.id,[first])
+    assert.throws(()=>store.savePdfSizes(book.id,[second,{page:3,width:0,height:842}]))
+    assert.deepEqual(store.open('fixtures/reading.pdf').pdfSizes.map(row=>({...row})),[first])
+    store.savePdfSizes(book.id,[second])
+    store.db.close()
+    store=new Store(path.join(root,'profile'))
+    const renamed=path.join(root,'renamed.pdf')
+    copyFileSync('fixtures/reading.pdf',renamed)
+    assert.deepEqual(store.open(renamed).pdfSizes.map(row=>({...row})),[first,second])
+    assert.deepEqual(store.open('fixtures/no-text.pdf').pdfSizes,[])
+  } finally {
+    store?.db.close()
+    rmSync(root,{recursive:true,force:true})
+  }
+})
