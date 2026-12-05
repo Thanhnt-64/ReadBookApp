@@ -177,7 +177,7 @@ export function PdfReader({pdf,number,zoom,threads,capture,activate}:{pdf:PDFDoc
       <canvas ref={canvas}/><div className="textLayer" ref={layer}/>
       <div className="pdf-thread-buttons">
         {links.filter((item,index)=>index===links.findIndex(other=>other.thread.id===item.thread.id)).map(({rect,thread})=>
-          <button key={thread.id} aria-label={'Mở ghi chú: '+thread.anchor.quote} onClick={e=>{e.stopPropagation();activate(thread)}}
+          <button key={thread.id} data-note-anchor={thread.id} aria-label={'Mở ghi chú: '+thread.anchor.quote} onClick={e=>{e.stopPropagation();activate(thread)}}
             style={{left:rect[0],top:rect[1],width:rect[2]-rect[0],height:rect[3]-rect[1]}}/>)}
       </div>
     </div>

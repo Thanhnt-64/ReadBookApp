@@ -115,3 +115,10 @@ button.primary:hover:not(:disabled){background:#214c37}
 .pdf-slot .scan-warning{position:absolute;top:8px;left:8px;right:8px;z-index:1;pointer-events:none}
 .message-actions{display:flex;gap:7px}
 .delete-message{display:inline-flex;align-items:center;gap:4px;color:#8b3e31}
+.notes-index{position:relative}
+.notes-index .icon[aria-expanded="true"]{background:#e7ede4;color:#27533d}
+.notes-index section{position:absolute;z-index:15;top:calc(100% + 10px);right:-100px;width:min(350px,calc(100vw - 36px));max-height:min(480px,68vh);overflow:auto;padding:8px;background:#fbf9f0;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 24px #34372724}
+.notes-index h2{font-size:14px;margin:6px 8px 8px}
+.note-index-item{display:grid;gap:3px;width:100%;text-align:left;padding:8px;border-radius:6px}
+.note-index-item :is(strong,span){font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.note-index-item :is(small,span){color:var(--muted)}

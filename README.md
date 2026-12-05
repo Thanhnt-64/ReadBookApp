@@ -26,6 +26,7 @@ Electron Builder tạo bộ cài NSIS trong `release`. Theo mặc định công 
 
 - **Mở tệp** nhận PDF và Markdown. **Tệp gần đây** mở lại bản đã đọc. PDF cuộn dọc liên tục qua các trang. Có thể nhảy trang bằng nút chuyển trang, mục lục từ bookmark hoặc ảnh thu nhỏ ở tab **Trang**. Markdown dùng heading, cuộn liên tục.
 - Bôi đen chữ rồi chọn **Ghi chú**. Gửi nội dung đầu tiên để lưu luồng và đổi màu chữ. Bấm lại vào nét chữ vàng hổ phách hoặc xanh lá để mở luồng. **Trả lời** bên dưới một tin nhắn để lưu quan hệ với tin nhắn đó. Nút hình ảnh nhận PNG, JPEG hoặc WebP tối đa 10 MiB.
+- Bấm biểu tượng **Tất cả ghi chú** trên thanh trên cùng để xem các luồng đã lưu của sách hiện tại. Chọn một mục để mở luồng và chuyển đến đoạn đã đánh dấu. Luồng chưa gắn vị trí vẫn mở được từ danh sách.
 - Chọn **Xóa** dưới tin nhắn rồi xác nhận. Ảnh của tin nhắn bị xóa cùng tin nhắn, còn các câu trả lời vẫn ở trong luồng. Nếu xóa tin nhắn cuối, luồng và màu chữ của đoạn cũng được gỡ.
 - Trang PDF thiếu lớp chữ vẫn hiển thị bình thường. Margin báo khi các thao tác theo đoạn cần OCR.
 - Margin lưu trang, zoom và vị trí cuộn. Với Markdown, ứng dụng lưu thêm vị trí ký tự gần đầu vùng đọc để khôi phục khi cách xuống dòng thay đổi.

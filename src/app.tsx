@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowDownToLine,ArrowUpFromLine,BookOpen,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,MessageCircle,Minus,PanelLeft,Plus,Send,Trash2,X} from 'lucide-react'
+import {ArrowDownToLine,ArrowUpFromLine,BookOpen,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,PanelLeft,Plus,Send,Trash2,X} from 'lucide-react'
 import type {PDFDocumentProxy} from 'pdfjs-dist'
 import {openPdf} from './pdf'
 import {findPdfAnchor,MdReader,messageOf,outline,PdfDocument,pdfPageSizes,Thumbnail,type Heading,type PdfPageSize} from './reader'
@@ -38,6 +38,8 @@ function App() {
   const [saving,setSaving]=useState(false)
   const [notice,setNotice]=useState('')
   const [shelf,setShelf]=useState(false)
+  const [notesOpen,setNotesOpen]=useState(false)
+  const [noteJump,setNoteJump]=useState<Thread|null>(null)
   const area=useRef<HTMLDivElement>(null)
   const pdfRef=useRef<ReturnType<typeof openPdf>|null>(null)
   const restore=useRef<Book['position']|null>(null)
@@ -95,7 +97,7 @@ function App() {
   async function open(id?:string) {
     if (!api()) {setNotice('Hãy chạy Margin trong Electron bằng npm start.');return}
     if (busy || saving) return
-    setNotice('');setBusy(true);setShelf(false)
+    setNotice('');setBusy(true);setShelf(false);setNotesOpen(false);setNoteJump(null)
     let loading:ReturnType<typeof openPdf>|null=null
     try {
       await flushPosition()
@@ -191,6 +193,57 @@ function App() {
     scrollToPdfPage(view,next)
     clearSelection();setPage(next);persist(next,zoom,0)
   }
+  function openListedNote(thread:Thread) {
+    setNotesOpen(false)
+    activate(thread)
+    const anchor=thread.anchor
+    if(anchor.detached) {
+      setNoteJump(null)
+      return
+    }
+    if(anchor.kind==='pdf' && anchor.page) changePage(anchor.page)
+    setNoteJump(thread)
+  }
+
+  useLayoutEffect(()=>{
+    const view=area.current
+    if(!noteJump || !view) return
+    const anchor=noteJump.anchor
+    const slot=anchor.kind==='pdf' ? view.querySelector<HTMLElement>(`[data-pdf-page="${anchor.page}"]`) : null
+    let complete=false
+    function reveal() {
+      if(complete || !view || !noteJump) return
+      let rect:DOMRect|undefined
+      if(anchor.kind==='pdf') {
+        const marker=slot?.querySelector<HTMLElement>(`[data-note-anchor="${CSS.escape(noteJump.id)}"]`)
+        if(!marker) return
+        rect=marker.getBoundingClientRect()
+      } else {
+        const markdown=view.querySelector<HTMLElement>('.markdown')
+        if(markdown && anchor.start!==undefined && anchor.end!==undefined) {
+          const range=rangeAt(markdown,anchor.start,anchor.end)
+          if(range?.toString()===anchor.quote) rect=range.getClientRects()[0]
+        }
+      }
+      complete=true
+      if(rect) {
+        const bounds=view.getBoundingClientRect()
+        const pageStart=slot ? slot.getBoundingClientRect().top-bounds.top-parseFloat(getComputedStyle(view).paddingTop) : -Infinity
+        view.scrollBy({
+          top:Math.max(pageStart,rect.top-bounds.top-view.clientHeight/2),
+          left:rect.left<bounds.left || rect.right>bounds.left+view.clientWidth
+            ? rect.left-bounds.left-24 : 0
+        })
+      }
+      setNoteJump(null)
+    }
+    reveal()
+    if(complete || !slot) return
+    const observer=new MutationObserver(reveal)
+    observer.observe(slot,{childList:true,subtree:true})
+    return ()=>observer.disconnect()
+  },[noteJump,page])
+
   function goHeading(target:number) {
     if (pdf) changePage(target)
     else document.getElementById('heading-'+target)?.scrollIntoView({block:'start'})
@@ -295,11 +348,12 @@ function App() {
 
   useEffect(()=>{
     const key=(event:KeyboardEvent)=>{
-      if(event.key==='Escape'){clearSelection();setShelf(false)}
+      if(event.key==='Escape'){clearSelection();setShelf(false);setNotesOpen(false)}
     }
     const down=(event:PointerEvent)=>{
-      if (!(event.target instanceof Element) || event.target.closest('.selection-popover')) return
-      clearSelection()
+      if (!(event.target instanceof Element)) return
+      if (!event.target.closest('.notes-index')) setNotesOpen(false)
+      if (!event.target.closest('.selection-popover')) clearSelection()
     }
     window.addEventListener('keydown',key)
     window.addEventListener('pointerdown',down)
@@ -320,6 +374,22 @@ function App() {
       </div>
       <div className="top-book">{book&&<><FileText size={16}/><span>{book.name}</span></>}</div>
       <div className="top-actions">
+        {book&&<div className="notes-index">
+          <button className="icon" title="Tất cả ghi chú" aria-label="Tất cả ghi chú"
+            aria-expanded={notesOpen} aria-controls="notes-index-list" onClick={()=>setNotesOpen(open=>!open)}>
+            <NotebookTabs size={19}/>
+          </button>
+          {notesOpen&&<section id="notes-index-list" aria-label="Ghi chú trong sách">
+            <h2>Tất cả ghi chú</h2>
+            {threads.length===0&&<p className="quiet">Sách này chưa có ghi chú.</p>}
+            {threads.map(thread=><button className="note-index-item" key={thread.id} disabled={saving||busy}
+              onClick={()=>openListedNote(thread)}>
+              <small>{thread.anchor.detached?'Chưa gắn vị trí':thread.anchor.kind==='pdf'?'Trang '+thread.anchor.page:'Đoạn Markdown'}</small>
+              <strong>{thread.messages[0]?.body || 'Ghi chú có ảnh'}</strong>
+              <span>{thread.anchor.quote}</span>
+            </button>)}
+          </section>}
+        </div>}
         {book&&<><button className="action" title="Nhập ghi chú" disabled={busy||saving} onClick={()=>void transfer('import')}><ArrowUpFromLine size={17}/><span>Nhập ghi chú</span></button>
         <button className="action" title="Xuất ghi chú" disabled={busy||saving} onClick={()=>void transfer('export')}><ArrowDownToLine size={17}/><span>Xuất ghi chú</span></button></>}
         <button className="primary action" disabled={busy||saving} onClick={()=>void open()}><FolderOpen size={18}/><span>Mở tệp</span></button>
