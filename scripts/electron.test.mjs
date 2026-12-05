@@ -471,7 +471,35 @@ try {
   await page.getByRole('button',{name:'115%',exact:true}).waitFor()
   await page.getByRole('button',{name:'Chuyển sang giao diện sáng'}).click()
   assert.equal(await page.locator('article.markdown').evaluate(article=>getComputedStyle(article).backgroundColor),lightPaper)
-  console.log('PASS Electron: theme and Markdown zoom persistence, reading modes, Markdown folder tree, internal links, headings and Back, note index and jumps in PDF/Markdown, continuous PDF scrolling and restoration, note deletion and attachment cleanup, outline, thumbnails, translation pending/success/error, both PDF colors/clicks, reply/image, zoom/restart, transfer and duplicate import, automatic and manual edition reattachment, scan warning and Markdown resize.')
+  const tableFile=path.join(root,'requirements.md')
+  await writeFile(tableFile,[
+    '# Requirements',
+    '',
+    '| ID | Yêu cầu quan sát được | System parent | Verification |',
+    '| --- | --- | --- | --- |',
+    '| SWE-CFG-001 | ConfigMgr phải chạy trong process riêng để phục vụ local catalog và status. | SYS-CFM-001/008; SYS-CFG-001 | VCFG-01/27 |',
+    '| SWE-CFG-002 | Schema được tải cùng deployment. | SYS-CFG-002/006 | VCFG-02/03 |'
+  ].join('\n'))
+  await open(tableFile)
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(720,750))
+  for(let i=0;i<4;i++) await page.getByTitle('Phóng to').click()
+  const tableRegion=page.getByRole('region',{name:'Bảng Markdown'})
+  assert(await tableRegion.evaluate(region=>{
+    const table=region.querySelector('table')
+    const codes=[...table.querySelectorAll('.md-table-id')]
+    const oneLine=element=>{
+      const range=document.createRange()
+      range.selectNodeContents(element)
+      return range.getClientRects().length===1
+    }
+    region.scrollLeft=region.scrollWidth
+    const reader=region.closest('.reading-area')
+    return region.scrollLeft>0 && reader.scrollWidth===reader.clientWidth &&
+      codes.length===7 && codes.every(oneLine) &&
+      oneLine(table.querySelector('th:last-child')) &&
+      table.rows[1].cells[0].textContent==='SWE-CFG-001'
+  }))
+  console.log('PASS Electron: responsive Markdown tables, theme and Markdown zoom persistence, reading modes, Markdown folder tree, internal links, headings and Back, note index and jumps in PDF/Markdown, continuous PDF scrolling and restoration, note deletion and attachment cleanup, outline, thumbnails, translation pending/success/error, both PDF colors/clicks, reply/image, zoom/restart, transfer and duplicate import, automatic and manual edition reattachment, scan warning and Markdown resize.')
 } finally {
   await app?.close().catch(()=>{})
   await new Promise(resolve=>server.close(resolve))

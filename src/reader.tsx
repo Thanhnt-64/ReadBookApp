@@ -1,7 +1,7 @@
 import GithubSlugger from 'github-slugger'
 import type {pdfLayout} from './pdf-layout'
 import type {PdfPageMeasurement} from './types'
-import {useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {Children,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import type {PDFDocumentProxy, PDFPageProxy} from 'pdfjs-dist'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -39,6 +39,9 @@ function useCapture(root:React.RefObject<HTMLElement|null>,anchor:(range:Range)=
     }
   },[root,anchor,capture,enabled])
 }
+
+// Keep technical identifiers intact without changing the text used by note anchors.
+const tableIdentifier=/(\b[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+(?:\/[A-Z0-9]+)*\b)/
 
 export function MdReader({source,zoom,threads,capture,activate,headings,navigate}:{source:string;zoom:number;headings:(items:Heading[])=>void;navigate:(href:string)=>void}&Common) {
   const root=useRef<HTMLElement>(null)
@@ -79,6 +82,14 @@ export function MdReader({source,zoom,threads,capture,activate,headings,navigate
     if (thread) activate(thread)
   }}>
     <Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
+      table:({node:_,...props})=><div className="md-table-scroll" role="region" aria-label="Bảng Markdown" tabIndex={0}>
+        <table {...props}/>
+      </div>,
+      td:({node:_,children,...props})=><td {...props}>{Children.map(children,child=>
+        typeof child==='string' ? child.split(tableIdentifier).map((part,index)=>
+          index%2===1 ? <span className="md-table-id" key={index}>{part}</span> : part
+        ) : child
+      )}</td>,
       a:({children,href})=>href && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href)
         ? <a className="md-link" href="#" onClick={event=>{
           event.preventDefault()

@@ -72,10 +72,13 @@ button.primary:hover:not(:disabled){background:#214c37}
 .markdown{max-width:800px;margin:0 auto;padding:clamp(27px,6vw,70px);min-height:650px;color:#161813;font:18px/1.72 "Margin Reading",Georgia,"Times New Roman",serif;overflow-wrap:anywhere}
 .markdown :is(h1,h2,h3,h4,h5,h6){line-height:1.22;font-weight:600;margin:1.2em 0 .45em}
 .markdown h1:first-child{margin-top:0}
-.markdown p,.markdown ul,.markdown ol,.markdown pre,.markdown table,.markdown blockquote{margin:.8em 0}
+.markdown p,.markdown ul,.markdown ol,.markdown pre,.markdown .md-table-scroll,.markdown blockquote{margin:.8em 0}
 .markdown img{max-width:100%}
 .markdown pre{font-size:.8em;background:#f2f0e6;overflow:auto;padding:12px}
-.markdown table{border-collapse:collapse}
+.md-table-scroll{max-inline-size:100%;overflow-x:auto}
+.markdown table{border-collapse:collapse;inline-size:100%;overflow-wrap:normal}
+.markdown :is(th,td){vertical-align:top}
+.md-table-id,.markdown td code{white-space:nowrap}
 .markdown :is(td,th){border:1px solid var(--line);padding:4px 9px}
 .markdown blockquote{margin-left:0;border-left:3px solid #b8ccba;padding-left:13px}
 .md-link{text-decoration:underline;text-decoration-color:#8c9e8d;text-underline-offset:3px}
