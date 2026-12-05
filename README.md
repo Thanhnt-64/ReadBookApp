@@ -31,6 +31,13 @@ Electron Builder tạo bộ cài NSIS trong `release`. Theo mặc định công 
 - Trang PDF thiếu lớp chữ vẫn hiển thị bình thường. Margin báo khi các thao tác theo đoạn cần OCR.
 - Margin lưu trang, zoom và vị trí cuộn. Khi mở PDF, trang đang đọc được ưu tiên cùng các trang lân cận. Kích thước trang được đọc dần và lưu cục bộ theo SHA-256, nên cache vẫn dùng được khi đổi tên tệp. Khi chọn một ghi chú ở xa, trang của ghi chú được nạp trực tiếp. Với Markdown, ứng dụng lưu thêm vị trí ký tự gần đầu vùng đọc để khôi phục khi cách xuống dòng thay đổi.
 
+### Tìm kiếm và quay lại vị trí đọc
+
+- **Ctrl+F** tìm trong tệp đang đọc. Dùng **Enter** hoặc **Shift+Enter** để tới kết quả sau hoặc trước. Với Markdown đã mở thư mục, bật **Cả thư mục** để tìm các tệp chứa từ khóa và mở kết quả. Tìm PDF dựa vào lớp chữ. Tìm cả thư mục hiển thị tối đa 200 tệp và bỏ qua tệp Markdown lớn hơn 8 MiB.
+- **Ctrl+G** mở ô nhập số trang của PDF. **Quay lại** (hoặc **Alt+←**) trở về vị trí trước khi nhảy trang, chọn mục lục, ghi chú, bookmark hoặc kết quả tìm kiếm trong phiên hiện tại.
+- Nút **Đánh dấu vị trí** lưu chỗ đọc hiện tại. Mở **Danh sách đánh dấu** để quay lại hoặc xóa. Bookmark được lưu cục bộ theo tài liệu và nằm ngoài gói trao đổi ghi chú.
+- Ô **Tìm ghi chú** trong danh sách ghi chú tìm cả nội dung trả lời. Bấm kết quả để mở đúng luồng. Chọn **Sửa** dưới một tin nhắn để cập nhật nội dung. ID, reply và ảnh đính kèm được giữ nguyên.
+
 ### Giao diện và cỡ chữ
 
 Bấm biểu tượng mặt trăng hoặc mặt trời trên thanh trên cùng để đổi giao diện. Trang PDF giữ màu gốc của tài liệu. Dùng **+**, **−** hoặc nút phần trăm trên thanh đọc để đổi zoom và về 100%. Với Markdown, zoom đổi cỡ chữ trong vùng đọc và được lưu riêng theo tệp.

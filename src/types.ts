@@ -6,10 +6,13 @@ export type Anchor = {
   page?: number; rects?: Rect[]; start?: number; end?: number
   color: 0 | 1; detached?: boolean
 }
-export type Message = {id:string; authorId:string; author:string; body:string; created:string; parentMessageId:string|null; attachments:{id:string; name:string; url:string}[]}
+export type Message = {id:string; authorId:string; author:string; body:string; created:string; edited:string|null; parentMessageId:string|null; attachments:{id:string; name:string; url:string}[]}
 export type Thread = {id:string; anchorId:string; anchor:Anchor; messages:Message[]}
 export type DirectoryEntry={name:string;path:string;kind:'directory'|'file'}
-export type Book = {id:string; name:string; kind:'pdf'|'md'; position:{page:number; scroll:number; zoom:number; offset?:number}; data:Uint8Array; threads:Thread[]; pdfSizes?:PdfPageMeasurement[]; workspacePath?:string}
+export type ReadingPosition={page:number;scroll:number;zoom:number;offset?:number}
+export type Bookmark={id:string;position:ReadingPosition;created:string;excerpt:string}
+export type WorkspaceMatch={path:string;excerpt:string}
+export type Book = {id:string; name:string; kind:'pdf'|'md'; position:ReadingPosition; bookmarks:Bookmark[]; data:Uint8Array; threads:Thread[]; pdfSizes?:PdfPageMeasurement[]; workspacePath?:string}
 export type Draft = {token:string; name:string}
 export interface MarginApi {
   open(id?:string,kind?:Book['kind']): Promise<Book|null>
@@ -17,6 +20,10 @@ export interface MarginApi {
   markdownEntries(path:string):Promise<DirectoryEntry[]>
   openMarkdownFile(path:string):Promise<Book>
   openMarkdownLink(href:string):Promise<{book:Book|null;fragment?:string}>
+  searchMarkdown(query:string):Promise<{files:WorkspaceMatch[];limited:boolean}>
+  addBookmark(id:string,position:ReadingPosition,excerpt:string):Promise<Bookmark>
+  deleteBookmark(id:string,bookmark:string):Promise<void>
+  editMessage(id:string,thread:string,message:string,body:string):Promise<Thread>
   recent(): Promise<{id:string; name:string; kind:Book['kind']}[]>
   position(id:string, position:Book['position']):Promise<void>
   flushPosition(id:string, position:Book['position']):boolean

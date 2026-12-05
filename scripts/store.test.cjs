@@ -163,3 +163,35 @@ test('Translate through local LibreTranslate by default without an API key',asyn
     else process.env.MARGIN_TRANSLATE_KEY=previousKey
   }
 })
+
+test('Persist bookmarks and merge edited notes without reverting newer text',()=>{
+  const root=mkdtempSync(path.join(tmpdir(),'margin-reading-tools-'))
+  const a=new Store(path.join(root,'a'))
+  const b=new Store(path.join(root,'b'))
+  try {
+    const source=a.open('fixtures/reading.md')
+    const target=b.open('fixtures/reading.md')
+    const position={page:1,scroll:220,zoom:1.15,offset:42}
+    const mark=a.addBookmark(source.id,position,'An excerpt')
+    assert.deepEqual(a.open('fixtures/reading.md').bookmarks,[mark])
+    a.deleteBookmark(source.id,mark.id)
+    assert.deepEqual(a.open('fixtures/reading.md').bookmarks,[])
+    const thread=a.save({id:source.id,anchor,body:'Original'})
+    const message=thread.messages[0]
+    a.save({id:source.id,thread:thread.id,parent:message.id,body:'Reply'})
+    const old=a.export(source.id)
+    const updated=a.editMessage(source.id,thread.id,message.id,'Edited')
+    assert.equal(updated.messages[1].parentMessageId,message.id)
+    const file=path.join(root,'notes.margin-notes.zip')
+    const importBytes=bytes=>{
+      writeFileSync(file,bytes)
+      return b.import(target.id,b.prepareImport(file,target.id))[0]
+    }
+    assert.equal(importBytes(old).messages[0].body,'Original')
+    assert.equal(importBytes(a.export(source.id)).messages[0].body,'Edited')
+    assert.equal(importBytes(old).messages[0].body,'Edited')
+  } finally {
+    a.db.close();b.db.close()
+    rmSync(root,{recursive:true,force:true})
+  }
+})

@@ -62,6 +62,8 @@ class Store {
       CREATE TABLE IF NOT EXISTS document(id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, position TEXT NOT NULL, opened INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS pdf_page_size_v1(document_id TEXT NOT NULL REFERENCES document(id), page INTEGER NOT NULL,
         width REAL NOT NULL, height REAL NOT NULL, PRIMARY KEY(document_id,page));
+      CREATE TABLE IF NOT EXISTS bookmark(id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES document(id), position TEXT NOT NULL, created TEXT NOT NULL, excerpt TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS bookmarks_by_document ON bookmark(document_id);
       CREATE TABLE IF NOT EXISTS profile(id TEXT PRIMARY KEY, name TEXT NOT NULL, local INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS anchor(id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES document(id), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS thread(id TEXT PRIMARY KEY, anchor_id TEXT UNIQUE NOT NULL REFERENCES anchor(id));
@@ -73,6 +75,7 @@ class Store {
       CREATE INDEX IF NOT EXISTS messages_by_thread ON message(thread_id);
       CREATE INDEX IF NOT EXISTS attachments_by_message ON attachment(message_id);
     `)
+    if(!this.all('PRAGMA table_info(message)').some(column=>column.name==='edited')) this.db.exec('ALTER TABLE message ADD COLUMN edited TEXT')
     if (!this.get('SELECT id FROM profile WHERE local=1')) this.run('INSERT INTO profile VALUES(?,?,1)',randomUUID(),'Tôi')
     this.cleanImages()
   }
@@ -119,7 +122,7 @@ class Store {
     this.run('INSERT INTO document VALUES(?,?,?,?,?,?,?) ON CONFLICT(hash) DO UPDATE SET path=excluded.path,name=excluded.name,opened=excluded.opened',
       id,digest,kind,name,file,JSON.stringify(position),Date.now())
     const pdfSizes=kind==='pdf' ? this.all('SELECT page,width,height FROM pdf_page_size_v1 WHERE document_id=? ORDER BY page',id) : undefined
-    return {id,name,kind,position,data:new Uint8Array(data),threads:this.threads(id,true),pdfSizes}
+    return {id,name,kind,position,data:new Uint8Array(data),threads:this.threads(id,true),pdfSizes,bookmarks:this.bookmarks(id)}
   }
   savePdfSizes(id,sizes) {
     check(this.doc(id).kind==='pdf' && Array.isArray(sizes) && sizes.length<=64)
@@ -130,15 +133,35 @@ class Store {
       for(const {page,width,height} of sizes) insert.run(id,page,width,height)
     })
   }
-  position(id,p) {
-    this.doc(id)
+  checkPosition(p) {
     check(p && natural(p.page) && p.page > 0 && natural(p.scroll) && Number.isFinite(p.zoom) && p.zoom >= .5 && p.zoom <= 2.5 &&
       (p.offset === undefined || natural(p.offset)))
+  }
+  position(id,p) {
+    this.doc(id)
+    this.checkPosition(p)
     this.run('UPDATE document SET position=? WHERE id=?',JSON.stringify(p),id)
+  }
+  bookmarks(id) {
+    return this.all('SELECT id,position,created,excerpt FROM bookmark WHERE document_id=? ORDER BY rowid DESC',id)
+      .map(row=>({id:row.id,position:JSON.parse(row.position),created:row.created,excerpt:row.excerpt}))
+  }
+  addBookmark(id,position,excerpt) {
+    this.doc(id)
+    this.checkPosition(position)
+    check(string(excerpt,90))
+    const bookmark={id:randomUUID(),position,created:new Date().toISOString(),excerpt}
+    this.run('INSERT INTO bookmark VALUES(?,?,?,?,?)',bookmark.id,id,JSON.stringify(position),bookmark.created,excerpt)
+    return bookmark
+  }
+  deleteBookmark(id,bookmark) {
+    this.doc(id)
+    check(uuid(bookmark))
+    this.run('DELETE FROM bookmark WHERE document_id=? AND id=?',id,bookmark)
   }
   threads(id,inline=false) {
     return this.all('SELECT t.id,a.id AS anchorId,a.data FROM thread t JOIN anchor a ON a.id=t.anchor_id WHERE a.document_id=? ORDER BY a.rowid',id).map(thread=>{
-      const messages = this.all(`SELECT m.id,m.author_id AS authorId,p.name AS author,m.body,m.created,m.parent_id AS parentMessageId
+      const messages = this.all(`SELECT m.id,m.author_id AS authorId,p.name AS author,m.body,m.created,m.edited,m.parent_id AS parentMessageId
         FROM message m JOIN profile p ON p.id=m.author_id WHERE m.thread_id=? ORDER BY m.rowid`,thread.id).map(message=>{
         const attachments = this.all('SELECT id,name,relative_path,digest FROM attachment WHERE message_id=? ORDER BY rowid',message.id).map(a=>{
           if (!inline) return {id:a.id,name:a.name,digest:a.digest,relativePath:a.relative_path}
@@ -195,10 +218,20 @@ class Store {
       if (input.parent != null) check(uuid(input.parent) && this.get('SELECT id FROM message WHERE id=? AND thread_id=?',input.parent,thread),'Tin nhắn cha không thuộc luồng.')
       const id = randomUUID()
       const author = this.get('SELECT id FROM profile WHERE local=1').id
-      this.run('INSERT INTO message VALUES(?,?,?,?,?,?)',id,thread,author,input.body.trim(),new Date().toISOString(),input.parent ?? null)
+      this.run('INSERT INTO message(id,thread_id,author_id,body,created,parent_id) VALUES(?,?,?,?,?,?)',id,thread,author,input.body.trim(),new Date().toISOString(),input.parent ?? null)
       if (image) this.addImage(id,randomUUID(),image.name,image.bytes,files)
     })
     return this.threads(document.id,true).find(t=>t.id===thread)
+  }
+  editMessage(id,thread,message,body) {
+    this.messageForDelete(id,thread,message)
+    check(string(body,20000) && (body.trim() || this.get('SELECT id FROM attachment WHERE message_id=? LIMIT 1',message)))
+    const current=this.get('SELECT body,edited FROM message WHERE id=?',message)
+    if(current.body!==body.trim()) {
+      const edited=new Date(Math.max(Date.now(),(Date.parse(current.edited)||0)+1)).toISOString()
+      this.run('UPDATE message SET body=?,edited=? WHERE id=?',body.trim(),edited,message)
+    }
+    return this.threads(id,true).find(item=>item.id===thread)
   }
   messageForDelete(id,thread,message) {
     this.doc(id)
@@ -277,6 +310,7 @@ class Store {
         unique(m.id)
         check(uuid(m.authorId) && string(m.author,120) && m.author.trim() && string(m.body,20000) &&
           string(m.created,30) && Number.isFinite(Date.parse(m.created)) &&
+          (m.edited==null || (string(m.edited,30) && Number.isFinite(Date.parse(m.edited)))) &&
           (m.parentMessageId === null || prior.has(m.parentMessageId)) && Array.isArray(m.attachments) &&
           (m.body.trim() || m.attachments.length))
         check(!authors.has(m.authorId) || authors.get(m.authorId) === m.author)
@@ -314,8 +348,14 @@ class Store {
           const messageId = this.importId(id,'message',m.id)
           const parent = m.parentMessageId ? importedMessages.get(m.parentMessageId) : null
           const old = this.get('SELECT * FROM message WHERE id=?',messageId)
-          if (old) check(old.thread_id===threadId && old.body===m.body && old.author_id===m.authorId && old.created===m.created && old.parent_id===parent,'ID tin nhắn xung đột.')
-          else this.run('INSERT INTO message VALUES(?,?,?,?,?,?)',messageId,threadId,m.authorId,m.body,m.created,parent)
+          if(old) {
+            check(old.thread_id===threadId && old.author_id===m.authorId && old.created===m.created && old.parent_id===parent,'ID tin nhắn xung đột.')
+            const previous=Date.parse(old.edited)||0
+            const incoming=Date.parse(m.edited)||0
+            if(incoming>previous) this.run('UPDATE message SET body=?,edited=? WHERE id=?',m.body,m.edited,messageId)
+            if(incoming===previous) check(old.body===m.body,'ID tin nhắn xung đột.')
+          } else this.run('INSERT INTO message(id,thread_id,author_id,body,created,parent_id,edited) VALUES(?,?,?,?,?,?,?)',
+            messageId,threadId,m.authorId,m.body,m.created,parent,m.edited ?? null)
           importedMessages.set(m.id,messageId)
           for (const a of m.attachments) {
             const attachmentId = this.importId(id,'attachment',a.id)

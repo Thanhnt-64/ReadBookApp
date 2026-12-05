@@ -1,18 +1,19 @@
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowDownToLine,ArrowUpFromLine,BookOpen,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,Moon,PanelLeft,Plus,Send,Sun,Trash2,X} from 'lucide-react'
+import {ArrowDownToLine,ArrowUpFromLine,Bookmark as BookmarkIcon,BookmarkPlus,BookOpen,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,Moon,PanelLeft,Plus,Search,Send,Sun,Trash2,X} from 'lucide-react'
 import type {PDFDocumentProxy} from 'pdfjs-dist'
-import {openPdf} from './pdf'
+import {openPdf,pdfRangeAt,pdfText} from './pdf'
 import {pdfLayout} from './pdf-layout'
 import {findPdfAnchor,MdReader,messageOf,outline,PdfDocument,Thumbnail,type Heading} from './reader'
 import {interval,nextColor,rangeAt,sameAnchor,uniqueMatches} from './text'
-import type {Anchor,Book,Draft,PdfPageMeasurement,PdfPageSize,Thread} from './types'
+import type {Anchor,Book,Bookmark,Draft,PdfPageMeasurement,PdfPageSize,ReadingPosition,Thread,WorkspaceMatch} from './types'
 import {MarkdownTree} from './markdown-tree'
+import {findText,ReaderSearch,type SearchHit} from './reader-search'
 import './style.css'
 
 type ReadingMode=Book['kind']
 type OpenLocation={id:string;path?:string}
-type MarkdownVisit=OpenLocation&{scroll:number}
+type ReadingVisit=OpenLocation&{kind:ReadingMode;position:ReadingPosition;width:number}
 type Selection={anchor:Anchor;x:number;y:number;above:number}
 const api=()=>window.margin
 const cap=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,value))
@@ -37,8 +38,8 @@ function App() {
   const [mode,setMode]=useState<ReadingMode>('pdf')
   const [folder,setFolder]=useState<{name:string;revision:number}|null>(null)
   const [activePath,setActivePath]=useState<string|undefined>()
-  const [history,setHistory]=useState<MarkdownVisit[]>([])
-  const [mdJump,setMdJump]=useState<{fragment?:string;scroll?:number}|null>(null)
+  const [history,setHistory]=useState<ReadingVisit[]>([])
+  const [mdJump,setMdJump]=useState<{fragment?:string;scroll?:number;offset?:number}|null>(null)
   const modeRecent=useRef<Partial<Record<ReadingMode,OpenLocation>>>({})
   const [pdf,setPdf]=useState<PDFDocumentProxy|null>(null)
   const [pdfFallback,setPdfFallback]=useState<PdfPageSize|null>(null)
@@ -66,6 +67,15 @@ function App() {
   const [saving,setSaving]=useState(false)
   const [notice,setNotice]=useState('')
   const [shelf,setShelf]=useState(false)
+  const [findOpen,setFindOpen]=useState(false)
+  const [findRequest,setFindRequest]=useState<{hit:SearchHit;query:string}|null>(null)
+  const [gotoOpen,setGotoOpen]=useState(false)
+  const [gotoValue,setGotoValue]=useState('')
+  const [bookmarks,setBookmarks]=useState<Bookmark[]>([])
+  const [bookmarksOpen,setBookmarksOpen]=useState(false)
+  const [noteQuery,setNoteQuery]=useState('')
+  const [noteMessage,setNoteMessage]=useState<string|null>(null)
+  const [edit,setEdit]=useState<{message:string;body:string}|null>(null)
   const [notesOpen,setNotesOpen]=useState(false)
   const [noteJump,setNoteJump]=useState<Thread|null>(null)
   const area=useRef<HTMLDivElement>(null)
@@ -157,10 +167,10 @@ function App() {
     setSelection(null);setTranslation(null)
   },[])
   const closeNotes=()=>{
-    setActive(null);setDraft(null);setRelocating(null);setBody('');setReply(undefined);setImage(null)
+    setEdit(null);setNoteMessage(null);setActive(null);setDraft(null);setRelocating(null);setBody('');setReply(undefined);setImage(null)
   }
   const activate=useCallback((thread:Thread)=>{
-    setActive(thread);setDraft(null);setReply(undefined);setBody('');setImage(null)
+    setEdit(null);setNoteMessage(null);setActive(thread);setDraft(null);setReply(undefined);setBody('');setImage(null)
     setRelocating(null)
     clearSelection()
   },[clearSelection])
@@ -200,6 +210,7 @@ function App() {
     if (!api()) {setNotice('Hãy chạy Margin trong Electron bằng npm start.');return}
     if (busy || saving) return
     setNotice('');setBusy(true);setShelf(false);setNotesOpen(false);setNoteJump(null)
+    setFindOpen(false);setFindRequest(null);setGotoOpen(false);setBookmarksOpen(false);setNoteQuery('')
     let loading:ReturnType<typeof openPdf>|null=null
     try {
       await flushPosition()
@@ -251,7 +262,7 @@ function App() {
         setPdfScroll(initial.scrollTo(target,next.position.scroll))
         if(firstMeasurement) void api().savePdfSizes(next.id,[firstMeasurement]).catch(()=>{})
       }
-      setPage(target);setZoom(next.position.zoom)
+      setPage(target);setZoom(next.position.zoom);setBookmarks(next.bookmarks ?? [])
       setHeadings([]);setThreads(next.threads);closeNotes();clearSelection();setTab('toc')
       setPdf(doc);setPdfFallback(fallback);setPdfSizes(overrides);setSource(doc?'':new TextDecoder().decode(next.data));setBook(next)
       if(doc) void outline(doc).then(items=>{if(bookRef.current===next)setHeadings(items)}).catch(()=>{})
@@ -293,13 +304,14 @@ function App() {
     restore.current=null
     setMode(next);setBook(null);setPdf(null);setSource('');setHeadings([]);setThreads([])
     setActivePath(undefined);setNotesOpen(false);setNoteJump(null);setShelf(false);setMdJump(null)
+    setFindOpen(false);setFindRequest(null);setGotoOpen(false);setBookmarksOpen(false);setBookmarks([])
     setNotice(last?'Không mở lại được tài liệu trước. Bạn có thể chọn tệp khác.':'')
     closeNotes();clearSelection();setTab('toc')
   }
 
   async function followMarkdownLink(href:string) {
     if(!book || book.kind!=='md' || busy || saving || !area.current) return
-    const previous={id:book.id,path:activePath,scroll:area.current.scrollTop}
+    const previous=readingVisit()
     let resolved=false
     let fragment:string|undefined
     await open(undefined,async()=>{
@@ -309,8 +321,27 @@ function App() {
       return result.book
     })
     if(!resolved) return
-    setHistory(items=>[...items.slice(-99),previous])
+    remember(previous)
     if(fragment!==undefined) setMdJump({fragment})
+  }
+
+  function readingVisit():ReadingVisit|undefined {
+    if(!book || !area.current) return
+    const view=area.current
+    const pdfPosition=layout?.position(view.scrollTop)
+    return {id:book.id,kind:book.kind,path:activePath,width:view.clientWidth,position:{
+      page:pdfPosition?.page ?? 1,scroll:Math.round(pdfPosition?.scroll ?? view.scrollTop),
+      zoom,offset:book.kind==='md' ? markdownOffset(view) : undefined
+    }}
+  }
+
+  function remember(visit=readingVisit()) {
+    if(!visit) return
+    setHistory(items=>{
+      const last=items.at(-1)
+      if(last?.id===visit.id && last.path===visit.path && last.position.page===visit.position.page && last.position.scroll===visit.position.scroll) return items
+      return [...items.slice(-99),visit]
+    })
   }
 
   async function goBack() {
@@ -318,11 +349,66 @@ function App() {
     if(!previous || busy || saving) return
     if(book?.id!==previous.id || activePath!==previous.path) {
       const file=previous.path
-      const loaded=await open(previous.id,file!==undefined ? ()=>api().openMarkdownFile(file) : undefined)
+      const loaded=await open(previous.id,file!==undefined ? ()=>api().openMarkdownFile(file) : undefined,previous.kind)
       if(!loaded) return
     }
     setHistory(items=>items.slice(0,-1))
-    setMdJump({scroll:previous.scroll})
+    setReadingJump({...previous.position,width:previous.width})
+  }
+
+  const [readingJump,setReadingJump]=useState<(ReadingPosition&{anchor?:boolean;width?:number})|null>(null)
+  async function addBookmark() {
+    const visit=readingVisit()
+    if(!visit || busy || saving) return
+    try {
+      const {offset}=visit.position
+      const text=area.current?.querySelector('.markdown')?.textContent ?? ''
+      const excerpt=offset===undefined ? '' : text.slice(offset,offset+90).replace(/\s+/g,' ').trim()
+      const mark=await api().addBookmark(visit.id,visit.position,excerpt)
+      if(bookRef.current?.id===visit.id) {
+        setBookmarks(items=>[mark,...items])
+        setNotice('Đã đánh dấu vị trí.')
+      }
+    } catch(error) {setNotice(messageOf(error))}
+  }
+
+  async function removeBookmark(mark:Bookmark) {
+    if(!book || busy || saving) return
+    try {
+      await api().deleteBookmark(book.id,mark.id)
+      if(bookRef.current?.id===book.id) setBookmarks(items=>items.filter(item=>item.id!==mark.id))
+    } catch(error) {setNotice(messageOf(error))}
+  }
+
+  function showBookmark(mark:Bookmark) {
+    remember()
+    setBookmarksOpen(false)
+    setReadingJump({...mark.position,anchor:true})
+  }
+
+  function jumpToSearch(hit:SearchHit,query:string) {
+    remember()
+    if(hit.page!==undefined) changePage(hit.page,false)
+    setFindRequest({hit,query})
+  }
+
+  async function openSearchFile(file:WorkspaceMatch,query:string) {
+    const previous=readingVisit()
+    const opened=await open(undefined,()=>api().openMarkdownFile(file.path))
+    if(!opened) return
+    remember(previous)
+    setFindRequest({hit:{index:0},query})
+  }
+
+  function submitPage(event:React.FormEvent) {
+    event.preventDefault()
+    const target=Number(gotoValue)
+    if(!pdf || !Number.isSafeInteger(target) || target<1 || target>pdf.numPages) {
+      setNotice('Nhập số trang từ 1 đến '+(pdf?.numPages ?? 1)+'.')
+      return
+    }
+    setGotoOpen(false)
+    changePage(target)
   }
 
   function readPdfPosition(view:HTMLDivElement) {
@@ -356,6 +442,53 @@ function App() {
   },[book,pdf,layout,zoom])
 
   useLayoutEffect(()=>{
+    const view=area.current
+    if(!readingJump || !book || !view) return
+    const {page:target,scroll,offset}=readingJump
+    if(pdf && layout) {
+      view.scrollTop=layout.scrollTo(cap(target,1,pdf.numPages),scroll*zoom/readingJump.zoom)
+      readPdfPosition(view)
+    } else {
+      const markdown=view.querySelector<HTMLElement>('.markdown')
+      const range=markdown && offset!==undefined && scroll>0 && (readingJump.anchor || zoom!==readingJump.zoom || readingJump.width!==view.clientWidth) ? rangeAt(markdown,offset,offset+1) : null
+      view.scrollTop=range ? view.scrollTop+range.getBoundingClientRect().top-view.getBoundingClientRect().top-16 : scroll
+      persist(1,zoom,view.scrollTop)
+    }
+    setReadingJump(null)
+  },[readingJump,book,pdf,layout,zoom])
+
+  useLayoutEffect(()=>{
+    CSS.highlights.delete('margin-find')
+    const view=area.current
+    if(!findRequest || !view) return
+    const {hit,query}=findRequest
+    let done=false
+    function reveal() {
+      if(done || !view) return
+      const pageRoot=hit.page!==undefined ? view.querySelector(`[data-pdf-page="${hit.page}"]`) : null
+      const root=pageRoot ? pageRoot.querySelector<HTMLElement>('.pdf-paper[aria-busy="false"] .textLayer') :
+        hit.page===undefined ? view.querySelector<HTMLElement>('.markdown') : null
+      if(!root) return
+      done=true
+      const match=findText(pageRoot ? pdfText(root) : root.textContent ?? '',query)[hit.index]
+      if(!match) return
+      const range=(pageRoot ? pdfRangeAt : rangeAt)(root,match.start,match.end)
+      if(!range) return
+      CSS.highlights.set('margin-find',new Highlight(range))
+      const rect=range.getClientRects()[0]
+      if(!rect) return
+      const bounds=view.getBoundingClientRect()
+      const minDelta=pageRoot ? pageRoot.getBoundingClientRect().top-bounds.top-parseFloat(getComputedStyle(view).paddingTop) : -Infinity
+      const top=Math.max(minDelta,rect.top-bounds.top-view.clientHeight/2)
+      view.scrollBy({top:top/(pageRoot ? layout?.scale ?? 1 : 1),left:rect.left<bounds.left || rect.right>bounds.left+view.clientWidth ? rect.left-bounds.left-20 : 0})
+    }
+    reveal()
+    const observer=new MutationObserver(reveal)
+    if(!done && hit.page!==undefined) observer.observe(view,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-busy']})
+    return ()=>{observer.disconnect();CSS.highlights.delete('margin-find')}
+  },[findRequest,book,zoom])
+
+  useLayoutEffect(()=>{
     if(!mdJump || !area.current || book?.kind!=='md') return
     const view=area.current
     if(mdJump.scroll!==undefined) view.scrollTop=mdJump.scroll
@@ -381,23 +514,26 @@ function App() {
     return ()=>window.removeEventListener('resize',resize)
   },[])
 
-  function changePage(value:number) {
+  function changePage(value:number,track=true) {
     const view=area.current
     if(!pdf || !layout || !view) return
     const next=cap(value,1,pdf.numPages)
+    if(track) remember()
     if(restore.current) restore.current={page:next,scroll:0,zoom}
     view.scrollTop=layout.scrollTo(next,0)
     clearSelection();readPdfPosition(view)
   }
-  function openListedNote(thread:Thread) {
+  function openListedNote(thread:Thread,messageId?:string) {
     setNotesOpen(false)
     activate(thread)
+    setNoteMessage(messageId??null)
     const anchor=thread.anchor
     if(anchor.detached) {
       setNoteJump(null)
       return
     }
-    if(anchor.kind==='pdf' && anchor.page) changePage(anchor.page)
+    remember()
+    if(anchor.kind==='pdf' && anchor.page) changePage(anchor.page,false)
     setNoteJump(thread)
   }
 
@@ -442,7 +578,7 @@ function App() {
 
   function goHeading(target:number) {
     if (pdf) changePage(target)
-    else document.getElementById('heading-'+target)?.scrollIntoView({block:'start'})
+    else {remember();document.getElementById('heading-'+target)?.scrollIntoView({block:'start'})}
     clearSelection()
   }
   function changeZoom(value:number) {
@@ -494,6 +630,23 @@ function App() {
     } catch(error) {setNotice(messageOf(error))}
     finally {setSaving(false)}
   }
+
+  async function saveEdit(event:React.FormEvent) {
+    event.preventDefault()
+    if(!edit || !active || !book || busy || saving) return
+    setSaving(true)
+    try {
+      const updated=await api().editMessage(book.id,active.id,edit.message,edit.body)
+      merge(updated)
+      setActive(current=>current?.id===updated.id ? updated : current)
+      setEdit(null)
+    } catch(error) {setNotice(messageOf(error))}
+    finally {setSaving(false)}
+  }
+
+  useLayoutEffect(()=>{
+    if(noteMessage) document.getElementById('note-message-'+noteMessage)?.scrollIntoView({block:'nearest'})
+  },[noteMessage,active])
 
   async function deleteMessage(message:string) {
     if(!book || !active || busy || saving) return
@@ -547,19 +700,39 @@ function App() {
 
   useEffect(()=>{
     const key=(event:KeyboardEvent)=>{
-      if(event.key==='Escape'){clearSelection();setShelf(false);setNotesOpen(false)}
+      if(event.key==='Escape'){
+        clearSelection();setShelf(false);setNotesOpen(false);setBookmarksOpen(false);setFindOpen(false);setFindRequest(null);setGotoOpen(false)
+      }
+      if((event.ctrlKey||event.metaKey) && !event.altKey && (book || (mode==='md'&&folder)) && !busy && !saving) {
+        if(event.key.toLowerCase()==='f') {
+          event.preventDefault();setGotoOpen(false);setFindOpen(true)
+          document.querySelector<HTMLInputElement>('.reader-search input')?.select()
+        }
+        if(event.key.toLowerCase()==='g' && pdf) {event.preventDefault();setFindOpen(false);setFindRequest(null);setGotoValue(String(page));setGotoOpen(true)}
+      }
+      if(event.altKey && event.key==='ArrowLeft' && history.length) {event.preventDefault();void goBack()}
     }
     const down=(event:PointerEvent)=>{
       if (!(event.target instanceof Element)) return
       if (!event.target.closest('.notes-index')) setNotesOpen(false)
+      if (!event.target.closest('.bookmark-menu')) setBookmarksOpen(false)
       if (!event.target.closest('.selection-popover')) clearSelection()
     }
     window.addEventListener('keydown',key)
     window.addEventListener('pointerdown',down)
     return ()=>{window.removeEventListener('keydown',key);window.removeEventListener('pointerdown',down)}
-  },[clearSelection])
+  },[clearSelection,book,folder,mode,pdf,page,busy,saving,history])
 
   const modeRecentFiles=recent.filter(file=>file.kind===mode)
+  const filteredNoteQuery=noteQuery.trim().toLocaleLowerCase()
+  const noteMatches=threads.flatMap(thread=>{
+    const query=filteredNoteQuery
+    if(!query) return [{thread,message:thread.messages[0]}]
+    const messages=thread.messages.filter(message=>message.body.toLocaleLowerCase().includes(query) ||
+      message.attachments.some(attachment=>attachment.name.toLocaleLowerCase().includes(query)))
+    return messages.length ? messages.map(message=>({thread,message})) :
+      thread.anchor.quote.toLocaleLowerCase().includes(query) ? [{thread,message:thread.messages[0]}] : []
+  })
   const panel=!!(active||draft)
   const thumbnails=pdf?Array.from({length:Math.min(pdf.numPages,page+2)-Math.max(1,page-2)+1},(_,i)=>Math.max(1,page-2)+i):[]
   const unlinked=threads.filter(t=>t.anchor.detached)
@@ -589,11 +762,12 @@ function App() {
           </button>
           {notesOpen&&<section id="notes-index-list" aria-label="Ghi chú trong sách">
             <h2>Tất cả ghi chú</h2>
-            {threads.length===0&&<p className="quiet">Sách này chưa có ghi chú.</p>}
-            {threads.map(thread=><button className="note-index-item" key={thread.id} disabled={saving||busy}
-              onClick={()=>openListedNote(thread)}>
+            {threads.length>0&&<input className="reader-input" aria-label="Tìm ghi chú" placeholder="Tìm ghi chú và câu trả lời…" value={noteQuery} onChange={event=>setNoteQuery(event.target.value)}/>}
+            {!noteMatches.length&&<p className="quiet">{threads.length?'Không tìm thấy ghi chú.':'Sách này chưa có ghi chú.'}</p>}
+            {noteMatches.map(({thread,message})=><button className="note-index-item" key={message?.id??thread.id} disabled={saving||busy}
+              onClick={()=>openListedNote(thread,noteQuery.trim() ? message?.id : undefined)}>
               <small>{thread.anchor.detached?'Chưa gắn vị trí':thread.anchor.kind==='pdf'?'Trang '+thread.anchor.page:'Đoạn Markdown'}</small>
-              <strong>{thread.messages[0]?.body || 'Ghi chú có ảnh'}</strong>
+              <strong>{message?.body || 'Ghi chú có ảnh'}</strong>
               <span>{thread.anchor.quote}</span>
             </button>)}
           </section>}
@@ -635,20 +809,47 @@ function App() {
       <main className="main">
         <div className="reader-tools">
           <div className="reader-label">{!nav&&<button className="icon" title="Hiện điều hướng" onClick={()=>setNav(true)}><PanelLeft size={18}/></button>}
-            {mode==='md'&&<button className="icon" title="Quay lại" disabled={!history.length||busy||saving} onClick={()=>void goBack()}><ChevronLeft size={18}/></button>}
+            {(book||history.length>0)&&<button className="icon" title="Quay lại" disabled={!history.length||busy||saving} onClick={()=>void goBack()}><ChevronLeft size={18}/></button>}
             <span>{book ? (pdf?'Tài liệu PDF':'Tài liệu Markdown') : 'Thư viện cá nhân'}</span>
           </div>
           {book&&<div className="pdf-tools">
             {pdf&&<><button className="icon" title="Trang trước" disabled={page<=1} onClick={()=>changePage(page-1)}><ChevronLeft size={19}/></button>
-            <span className="page-number">{page} <em>/ {pdf.numPages}</em></span>
+            <button className="page-number" title="Đến trang (Ctrl+G)" onClick={()=>{setFindOpen(false);setFindRequest(null);setGotoValue(String(page));setGotoOpen(open=>!open)}}>{page} <em>/ {pdf.numPages}</em></button>
             <button className="icon" title="Trang sau" disabled={page>=pdf.numPages} onClick={()=>changePage(page+1)}><ChevronRight size={19}/></button>
             <span className="divider"/></>}
             <button className="icon" title="Thu nhỏ" disabled={zoom<=.5} onClick={()=>changeZoom(zoom-.15)}><Minus size={17}/></button>
             <button className="zoom" title="Về 100%" onClick={()=>changeZoom(1)}>{Math.round(zoom*100)}%</button>
             <button className="icon" title="Phóng to" disabled={zoom>=2.5} onClick={()=>changeZoom(zoom+.15)}><Plus size={17}/></button>
           </div>}
-          {book&&<div className="reader-label right-label"><span className="local-dot"/>Lưu cục bộ</div>}
+          {(book||(mode==='md'&&folder))&&<div className="reader-actions">
+            <button className="icon" title="Tìm trong tài liệu (Ctrl+F)" onClick={()=>{setGotoOpen(false);setFindOpen(!findOpen);setFindRequest(null)}}><Search size={17}/></button>
+            {book&&<><button className="icon" title="Đánh dấu vị trí" disabled={busy||saving} onClick={()=>void addBookmark()}><BookmarkPlus size={17}/></button>
+            <div className="bookmark-menu">
+              <button className="icon" title="Danh sách đánh dấu" aria-expanded={bookmarksOpen} onClick={()=>setBookmarksOpen(open=>!open)}><BookmarkIcon size={17}/></button>
+              {bookmarksOpen&&<section className="bookmark-list" aria-label="Vị trí đã đánh dấu">
+                <h3>Vị trí đã đánh dấu</h3>
+                {!bookmarks.length&&<p className="quiet">Chưa đánh dấu vị trí nào.</p>}
+                {bookmarks.map(mark=><div key={mark.id}>
+                  <button type="button" className="note-index-item" onClick={()=>showBookmark(mark)}>
+                    <strong>{book.kind==='pdf'?'Trang '+mark.position.page:book.name}</strong>
+                    <small>{mark.excerpt || date(mark.created)}</small>
+                  </button>
+                  <button type="button" className="icon" title="Xóa đánh dấu" onClick={()=>void removeBookmark(mark)}><Trash2 size={15}/></button>
+                </div>)}
+              </section>}
+            </div></>}
+          </div>}
         </div>
+        {gotoOpen&&pdf&&<form className="reader-search-bar page-jump" onSubmit={submitPage}>
+          <label htmlFor="page-jump">Đến trang</label>
+          <input id="page-jump" type="number" min={1} max={pdf.numPages} value={gotoValue} autoFocus
+            onFocus={event=>event.target.select()} onChange={event=>setGotoValue(event.target.value)}/>
+          <button className="primary action" type="submit">Đi</button>
+          <button className="icon" title="Đóng nhảy trang" type="button" onClick={()=>setGotoOpen(false)}><X size={18}/></button>
+        </form>}
+        {findOpen&&(book||(mode==='md'&&folder))&&<ReaderSearch pdf={pdf} markdown={area.current?.querySelector('.markdown')??null}
+          folder={mode==='md'&&!!folder} onHit={jumpToSearch} onFile={openSearchFile}
+          onQuery={()=>setFindRequest(null)} onClose={()=>{setFindOpen(false);setFindRequest(null)}}/>}
         <div className="reading-area" ref={area} onScroll={()=>{
           const view=area.current!
           const adjusted=adjustedScroll.current
@@ -680,17 +881,25 @@ function App() {
           {!active&&<p className="quiet">Viết ghi chú đầu tiên cho đoạn đã chọn.</p>}
           {active?.messages.map(message=>{
             const parent=active.messages.find(m=>m.id===message.parentMessageId)
-            return <div className="message" key={message.id}>
+            return <div className={'message'+(noteMessage===message.id?' found-message':'')} id={'note-message-'+message.id} key={message.id}>
               <div className="avatar" aria-hidden="true">{message.author.slice(0,1).toUpperCase()}</div>
               <div className="message-body">
-                <div className="message-meta"><strong>{message.author}</strong><time dateTime={message.created}>{date(message.created)}</time></div>
+                <div className="message-meta"><strong>{message.author}</strong><time dateTime={message.created}>{date(message.created)}</time>{message.edited&&<small>Đã sửa</small>}</div>
                 <div className="bubble">
                   {parent&&<div className="reply-context">Trả lời {parent.author}<small>{parent.body || 'Ảnh đính kèm'}</small></div>}
-                  {message.body&&<div>{message.body}</div>}
+                  {edit?.message===message.id
+                    ? <form className="edit-note" onSubmit={saveEdit}>
+                        <textarea aria-label="Sửa nội dung ghi chú" value={edit.body} maxLength={20000} autoFocus
+                          onChange={event=>setEdit({message:message.id,body:event.target.value})}/>
+                        <button type="submit" className="primary action" disabled={saving||(!edit.body.trim()&&!message.attachments.length)}>Lưu</button>
+                        <button type="button" className="action" disabled={saving} onClick={()=>setEdit(null)}>Hủy</button>
+                      </form>
+                    : message.body&&<div>{message.body}</div>}
                   {message.attachments.map(a=><img key={a.id} src={a.url} alt={a.name}/>)}
                 </div>
                 <div className="message-actions">
                   <button className="reply" disabled={saving} onClick={()=>{setReply(message.id);editor.current?.focus()}}>Trả lời</button>
+                  <button className="reply" disabled={busy||saving} onClick={()=>setEdit({message:message.id,body:message.body})}>Sửa</button>
                   <button className="reply delete-message" disabled={busy||saving} onClick={()=>void deleteMessage(message.id)}><Trash2 size={12}/>Xóa</button>
                 </div>
               </div>

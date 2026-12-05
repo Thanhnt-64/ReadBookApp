@@ -47,6 +47,40 @@ class MarkdownWorkspace {
     }).sort((a,b)=>a.kind.localeCompare(b.kind)||a.name.localeCompare(b.name,'vi',{numeric:true}))
   }
 
+  async search(query) {
+    if(!this.root || typeof query!=='string' || !query.trim() || query.length>200) throw Error('Từ khóa tìm kiếm không hợp lệ.')
+    const request=Symbol()
+    this.searchRequest=request
+    const root=this.root
+    const needle=query.toLowerCase()
+    const files=[]
+    const queue=[root]
+    let limited=false
+    while(queue.length && this.root===root && this.searchRequest===request) {
+      const directory=queue.pop()
+      const entries=await fs.promises.readdir(directory,{withFileTypes:true}).catch(()=>[])
+      for(const entry of entries) {
+        if(this.root!==root || this.searchRequest!==request) break
+        if(entry.name.startsWith('.')) continue
+        const candidate=path.join(directory,entry.name)
+        if(entry.isDirectory()) {queue.push(candidate);continue}
+        if(!entry.isFile() || !/\.md$/i.test(entry.name)) continue
+        try {
+          const real=await fs.promises.realpath(candidate)
+          if(!inside(root,real)) continue
+          const stat=await fs.promises.stat(real)
+          if(stat.size>8*1024*1024) {limited=true;continue}
+          const text=await fs.promises.readFile(real,'utf8')
+          const index=text.toLowerCase().indexOf(needle)
+          if(index<0 && !entry.name.toLowerCase().includes(needle)) continue
+          files.push({path:relativeName(root,candidate),excerpt:index<0?'':text.slice(Math.max(0,index-35),index+query.length+55).replace(/\s+/g,' ')})
+          if(files.length===200) return {files,limited:true}
+        } catch { /* Skip files removed during search. */ }
+      }
+    }
+    return {files,limited}
+  }
+
   open(relative) {
     return this.markdownFile(this.resolve(this.root,this.root,relative))
   }
