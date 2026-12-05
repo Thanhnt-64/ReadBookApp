@@ -8,11 +8,16 @@ export type Anchor = {
 }
 export type Message = {id:string; authorId:string; author:string; body:string; created:string; parentMessageId:string|null; attachments:{id:string; name:string; url:string}[]}
 export type Thread = {id:string; anchorId:string; anchor:Anchor; messages:Message[]}
-export type Book = {id:string; name:string; kind:'pdf'|'md'; position:{page:number; scroll:number; zoom:number; offset?:number}; data:Uint8Array; threads:Thread[]; pdfSizes?:PdfPageMeasurement[]}
+export type DirectoryEntry={name:string;path:string;kind:'directory'|'file'}
+export type Book = {id:string; name:string; kind:'pdf'|'md'; position:{page:number; scroll:number; zoom:number; offset?:number}; data:Uint8Array; threads:Thread[]; pdfSizes?:PdfPageMeasurement[]; workspacePath?:string}
 export type Draft = {token:string; name:string}
 export interface MarginApi {
-  open(id?:string): Promise<Book|null>
-  recent(): Promise<{id:string; name:string}[]>
+  open(id?:string,kind?:Book['kind']): Promise<Book|null>
+  chooseMarkdownFolder():Promise<{name:string;currentPath?:string}|null>
+  markdownEntries(path:string):Promise<DirectoryEntry[]>
+  openMarkdownFile(path:string):Promise<Book>
+  openMarkdownLink(href:string):Promise<{book:Book|null;fragment?:string}>
+  recent(): Promise<{id:string; name:string; kind:Book['kind']}[]>
   position(id:string, position:Book['position']):Promise<void>
   flushPosition(id:string, position:Book['position']):boolean
   save(input:{id:string; thread?:string; anchor?:Anchor; parent?:string; body:string; image?:string}):Promise<Thread>

@@ -44,6 +44,8 @@ async function choose(file,type='open') {
   },{file,type})
 }
 async function open(file) {
+  const mode=page.getByRole('button',{name:file.endsWith('.pdf')?'PDF':'Markdown',exact:true})
+  if(await mode.getAttribute('aria-pressed')!=='true') await mode.click()
   await choose(path.resolve(file))
   await page.getByRole('button',{name:'Mở tệp',exact:true}).click()
   await page.locator('.top-book span').getByText(path.basename(file),{exact:true}).waitFor()
@@ -396,7 +398,56 @@ try {
   await page.locator('[data-pdf-page="19000"] [data-note-anchor]').waitFor()
   await page.getByRole('button',{name:'250%',exact:true}).waitFor()
   console.log('19,000-page PDF saved page rendered on reopen in',Math.round(performance.now()-startReopen),'ms')
-  console.log('PASS Electron: note index and jumps in PDF/Markdown, continuous PDF scrolling and restoration, note deletion and attachment cleanup, outline, thumbnails, translation pending/success/error, both PDF colors/clicks, reply/image, zoom/restart, transfer and duplicate import, automatic and manual edition reattachment, scan warning and Markdown resize.')
+  const docs=path.join(root,'docs')
+  await mkdir(path.join(docs,'architecture'),{recursive:true})
+  await mkdir(path.join(docs,'guide'),{recursive:true})
+  await writeFile(path.join(docs,'architecture','overview.md'),
+    '# Overview\n\n'+'A paragraph in the source.\n\n'.repeat(35)+
+    '[Yêu cầu cài đặt](../guide/Install%20Me.md#yêu-cầu)\n\n[Ra ngoài thư mục](../../outside.md)')
+  await writeFile(path.join(docs,'guide','Install Me.md'),
+    '# Install\n\n'+'A paragraph before the heading.\n\n'.repeat(45)+
+    '## Yêu cầu\n\n[Thao tác kế tiếp](#thao-tác)\n\n'+'Further text.\n\n'.repeat(40)+'## Thao tác\n\nDone.')
+  await writeFile(path.join(root,'outside.md'),'# Outside')
+
+  await page.getByRole('button',{name:'Markdown',exact:true}).click()
+  await choose(docs)
+  await page.getByRole('button',{name:'Mở thư mục',exact:true}).click()
+  const tree=page.getByLabel('Cây thư mục Markdown')
+  await tree.getByText('architecture',{exact:true}).click()
+  await tree.getByRole('button',{name:'overview.md'}).click()
+  await page.getByRole('heading',{name:'Overview'}).waitFor()
+  const sourceLink=page.getByRole('link',{name:'Yêu cầu cài đặt'})
+  await sourceLink.scrollIntoViewIfNeeded()
+  const originalScroll=await page.locator('.reading-area').evaluate(view=>view.scrollTop)
+  assert(originalScroll>0)
+  await sourceLink.click()
+  const requirement=page.locator('article').getByRole('heading',{name:'Yêu cầu',exact:true})
+  await requirement.waitFor()
+  assert.equal(await tree.getByRole('button',{name:'Install Me.md'}).getAttribute('aria-current'),'page')
+  assert(await requirement.evaluate(heading=>{
+    const view=heading.closest('.reading-area').getBoundingClientRect()
+    const rect=heading.getBoundingClientRect()
+    return rect.top>=view.top && rect.bottom<=view.bottom
+  }))
+  await page.getByRole('link',{name:'Thao tác kế tiếp'}).click()
+  await page.waitForFunction(()=>{
+    const heading=document.querySelector('[data-markdown-slug="thao-tác"]')
+    const view=heading.closest('.reading-area').getBoundingClientRect()
+    const rect=heading.getBoundingClientRect()
+    return rect.top>=view.top && rect.bottom<=view.bottom
+  })
+  await page.getByTitle('Quay lại').click()
+  await page.getByTitle('Quay lại').click()
+  await page.getByRole('heading',{name:'Overview'}).waitFor()
+  assert.equal(await page.locator('.reading-area').evaluate(view=>view.scrollTop),originalScroll)
+  await page.getByRole('link',{name:'Ra ngoài thư mục'}).click()
+  await page.getByRole('status').getByText(/nằm ngoài thư mục Markdown/).waitFor()
+  await page.getByRole('button',{name:'PDF',exact:true}).click()
+  await page.locator('.page-number').getByText('19000 / 19000').waitFor()
+  await page.getByRole('button',{name:'Markdown',exact:true}).click()
+  await page.getByRole('heading',{name:'Overview'}).waitFor()
+  await tree.getByRole('button',{name:'overview.md',exact:true}).waitFor()
+  console.log('PASS Electron: reading modes, Markdown folder tree, internal links, headings and Back, note index and jumps in PDF/Markdown, continuous PDF scrolling and restoration, note deletion and attachment cleanup, outline, thumbnails, translation pending/success/error, both PDF colors/clicks, reply/image, zoom/restart, transfer and duplicate import, automatic and manual edition reattachment, scan warning and Markdown resize.')
 } finally {
   await app?.close().catch(()=>{})
   await new Promise(resolve=>server.close(resolve))

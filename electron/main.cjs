@@ -3,6 +3,7 @@ const {randomUUID} = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const {Store,check,imageType,readBounded,IMAGE_LIMIT} = require('./store.cjs')
+const {MarkdownWorkspace} = require('./markdown-workspace.cjs')
 const {translate} = require('./translate.cjs')
 
 app.name = 'Margin'
@@ -12,6 +13,16 @@ if (!app.requestSingleInstanceLock()) app.quit()
 let win
 let store
 const drafts = new Map()
+const markdown=new MarkdownWorkspace()
+function openDocument(file) {
+  const book=store.open(file)
+  if(book.kind==='md') {
+    markdown.currentFile=fs.realpathSync(file)
+    return {...book,workspacePath:markdown.currentPath()}
+  }
+  markdown.currentFile=null
+  return book
+}
 
 function handle(name, action) {
   ipcMain.handle('margin:'+name, (event,...args)=>{
@@ -38,12 +49,31 @@ app.whenReady().then(()=>{
   session.defaultSession.setPermissionCheckHandler(()=>false)
   // No network access from the reading window. Translation uses main-process fetch.
   session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:/^(https?|wss?):/i.test(details.url)}))
-  handle('open',async id=>{
-    if (id !== undefined) return store.open(store.doc(id).path)
-    const chosen = await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'PDF và Markdown',extensions:['pdf','md']}]})
-    return chosen.canceled ? null : store.open(chosen.filePaths[0])
+  handle('open',async(id,kind)=>{
+    check(kind===undefined || kind==='pdf' || kind==='md')
+    if (id !== undefined) {
+      const doc=store.doc(id)
+      check(!kind || doc.kind===kind)
+      return openDocument(doc.path)
+    }
+    const filters=kind==='pdf' ? [{name:'PDF',extensions:['pdf']}] : kind==='md' ? [{name:'Markdown',extensions:['md']}] : [{name:'PDF và Markdown',extensions:['pdf','md']}]
+    const chosen = await dialog.showOpenDialog(win,{properties:['openFile'],filters})
+    if(chosen.canceled) return null
+    const file=chosen.filePaths[0]
+    check(!kind || path.extname(file).toLowerCase()==='.'+kind,'Tệp không đúng định dạng của chế độ đọc.')
+    return openDocument(file)
   })
-  handle('recent',()=>store.all('SELECT id,name FROM document ORDER BY opened DESC LIMIT 12'))
+  handle('choose-markdown-folder',async()=>{
+    const chosen=await dialog.showOpenDialog(win,{properties:['openDirectory']})
+    return chosen.canceled ? null : markdown.choose(chosen.filePaths[0])
+  })
+  handle('markdown-entries',relative=>markdown.entries(relative))
+  handle('open-markdown-file',relative=>openDocument(markdown.open(relative)))
+  handle('open-markdown-link',href=>{
+    const {file,fragment}=markdown.link(href)
+    return {book:file ? openDocument(file) : null,fragment}
+  })
+  handle('recent',()=>store.all('SELECT id,name,kind FROM document ORDER BY opened DESC LIMIT 12'))
   handle('position',(id,position)=>store.position(id,position))
   ipcMain.on('margin:flush-position',(event,id,position)=>{
     try {

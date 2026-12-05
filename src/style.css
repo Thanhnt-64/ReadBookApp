@@ -133,3 +133,17 @@ button.primary:hover:not(:disabled){background:#214c37}
 .note-index-item{display:grid;gap:3px;width:100%;text-align:left;padding:8px;border-radius:6px}
 .note-index-item :is(strong,span){font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .note-index-item :is(small,span){color:var(--muted)}
+.mode-switch{display:flex;gap:3px;padding:3px;border:1px solid var(--line);border-radius:8px;flex:none}
+.mode-switch button{padding:5px 9px;border-radius:5px;font-size:13px}
+.mode-switch [aria-pressed="true"]{background:var(--soft);color:var(--green);font-weight:600}
+.markdown-tree ul{list-style:none;margin:0;padding:0}
+.markdown-tree details>ul{padding-left:14px}
+.markdown-tree h3,.markdown-toc-label{font-size:12px;color:var(--muted);margin:6px 0 6px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.markdown-toc-label{margin-top:18px}
+.markdown-tree summary{padding:5px 4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.markdown-tree svg{vertical-align:text-bottom;flex:none}
+.tree-file{display:flex;align-items:center;gap:6px;width:100%;border-radius:5px;padding:5px 4px 5px 14px;text-align:left;font-size:13px}
+.tree-file span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree-file[aria-current="page"]{background:var(--soft);color:var(--green)}
+.markdown a.md-link{color:var(--green)}
+@media(max-width:760px){.top{gap:8px;padding-inline:10px}.top-book{display:none}.mode-switch button{padding-inline:6px}}

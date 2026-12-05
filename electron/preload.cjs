@@ -1,7 +1,11 @@
 const {contextBridge,ipcRenderer} = require('electron')
 const invoke = (action,...args) => ipcRenderer.invoke('margin:'+action,...args)
 contextBridge.exposeInMainWorld('margin',{
-  open:id=>invoke('open',id),
+  open:(id,kind)=>invoke('open',id,kind),
+  chooseMarkdownFolder:()=>invoke('choose-markdown-folder'),
+  markdownEntries:path=>invoke('markdown-entries',path),
+  openMarkdownFile:path=>invoke('open-markdown-file',path),
+  openMarkdownLink:href=>invoke('open-markdown-link',href),
   recent:()=>invoke('recent'),
   position:(id,p)=>invoke('position',id,p),
   flushPosition:(id,p)=>ipcRenderer.sendSync('margin:flush-position',id,p),

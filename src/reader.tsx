@@ -1,3 +1,4 @@
+import GithubSlugger from 'github-slugger'
 import type {pdfLayout} from './pdf-layout'
 import type {PdfPageMeasurement} from './types'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
@@ -39,12 +40,14 @@ function useCapture(root:React.RefObject<HTMLElement|null>,anchor:(range:Range)=
   },[root,anchor,capture,enabled])
 }
 
-export function MdReader({source,threads,capture,activate,headings}:{source:string;headings:(items:Heading[])=>void}&Common) {
+export function MdReader({source,threads,capture,activate,headings,navigate}:{source:string;headings:(items:Heading[])=>void;navigate:(href:string)=>void}&Common) {
   const root=useRef<HTMLElement>(null)
   useLayoutEffect(()=>{
     const elements=[...root.current!.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')]
+    const slugger=new GithubSlugger()
     headings(elements.map((heading,index)=>{
       heading.id='heading-'+index
+      heading.dataset.markdownSlug=slugger.slug((heading.textContent ?? '').normalize('NFC'))
       return {title:heading.textContent ?? '',depth:Number(heading.tagName[1])-1,target:index}
     }))
   },[source,headings])
@@ -76,7 +79,14 @@ export function MdReader({source,threads,capture,activate,headings}:{source:stri
     if (thread) activate(thread)
   }}>
     <Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
-      a:({children})=><span className="md-link">{children}</span>,
+      a:({children,href})=>href && !/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href)
+        ? <a className="md-link" href="#" onClick={event=>{
+          event.preventDefault()
+          if(window.getSelection()?.isCollapsed===false) return
+          event.stopPropagation()
+          navigate(href)
+        }}>{children}</a>
+        : <span className="md-link">{children}</span>,
       img:({src,alt})=>typeof src==='string' && /^data:image\/(png|jpeg|webp);base64,/i.test(src) ? <img src={src} alt={alt}/> : <span>{alt}</span>
     }}>{source}</Markdown>
   </article>

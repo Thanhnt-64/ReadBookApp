@@ -24,12 +24,18 @@ Electron Builder tạo bộ cài NSIS trong `release`. Theo mặc định công 
 
 ## Đọc và ghi chú
 
-- **Mở tệp** nhận PDF và Markdown. **Tệp gần đây** mở lại bản đã đọc. PDF cuộn dọc liên tục qua các trang. Có thể nhảy trang bằng nút chuyển trang, mục lục từ bookmark hoặc ảnh thu nhỏ ở tab **Trang**. Markdown dùng heading, cuộn liên tục.
+- Chọn **PDF** để mở từng tài liệu PDF. Chọn **Markdown** rồi **Mở thư mục** để duyệt cây thư mục và mở từng tệp .md, hoặc dùng **Mở tệp** để đọc một tệp riêng. **Tệp gần đây** mở lại bản đã đọc. PDF cuộn dọc liên tục qua các trang. Có thể nhảy trang bằng nút chuyển trang, mục lục từ bookmark hoặc ảnh thu nhỏ ở tab **Trang**. Markdown dùng heading, cuộn liên tục.
 - Bôi đen chữ rồi chọn **Ghi chú**. Gửi nội dung đầu tiên để lưu luồng và đổi màu chữ. Bấm lại vào nét chữ vàng hổ phách hoặc xanh lá để mở luồng. **Trả lời** bên dưới một tin nhắn để lưu quan hệ với tin nhắn đó. Nút hình ảnh nhận PNG, JPEG hoặc WebP tối đa 10 MiB.
 - Bấm biểu tượng **Tất cả ghi chú** trên thanh trên cùng để xem các luồng đã lưu của sách hiện tại. Chọn một mục để mở luồng và chuyển đến đoạn đã đánh dấu. Luồng chưa gắn vị trí vẫn mở được từ danh sách.
 - Chọn **Xóa** dưới tin nhắn rồi xác nhận. Ảnh của tin nhắn bị xóa cùng tin nhắn, còn các câu trả lời vẫn ở trong luồng. Nếu xóa tin nhắn cuối, luồng và màu chữ của đoạn cũng được gỡ.
 - Trang PDF thiếu lớp chữ vẫn hiển thị bình thường. Margin báo khi các thao tác theo đoạn cần OCR.
 - Margin lưu trang, zoom và vị trí cuộn. Khi mở PDF, trang đang đọc được ưu tiên cùng các trang lân cận. Kích thước trang được đọc dần và lưu cục bộ theo SHA-256, nên cache vẫn dùng được khi đổi tên tệp. Khi chọn một ghi chú ở xa, trang của ghi chú được nạp trực tiếp. Với Markdown, ứng dụng lưu thêm vị trí ký tự gần đầu vùng đọc để khôi phục khi cách xuống dòng thay đổi.
+
+### Liên kết Markdown
+
+Bấm liên kết tương đối như `../hướng-dẫn/cài-đặt.md#yêu-cầu` để mở tệp đích và nhảy đến heading. Liên kết dạng `#heading` nhảy trong cùng tệp. Tên heading trong link theo quy tắc GitHub Markdown. Nút **Quay lại** trở về tệp và vị trí cuộn trước khi bấm link.
+
+Liên kết được giới hạn trong thư mục Markdown đã chọn. Với tệp mở riêng, phạm vi là thư mục chứa tệp. App báo khi liên kết không tìm thấy đích hoặc trỏ ra ngoài phạm vi.
 
 ## Dịch Anh → Việt
 

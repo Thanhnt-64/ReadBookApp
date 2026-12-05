@@ -108,3 +108,32 @@ test('Reuse cached PDF dimensions across restarts and paths for identical files'
     rmSync(root,{recursive:true,force:true})
   }
 })
+
+test('Resolve Markdown links relative to the open file inside its workspace',()=>{
+  const fs=require('node:fs')
+  const {MarkdownWorkspace}=require('../electron/markdown-workspace.cjs')
+  const directory=mkdtempSync(path.join(tmpdir(),'margin-md-workspace-'))
+  try {
+    const base=fs.realpathSync(directory)
+    const root=path.join(base,'docs')
+    fs.mkdirSync(path.join(root,'chapter'),{recursive:true})
+    const source=path.join(root,'chapter','intro.md')
+    const target=path.join(root,'Cài đặt.md')
+    const outside=path.join(base,'outside.md')
+    for(const file of [source,target,outside,path.join(root,'ignore.txt')]) writeFileSync(file,'# Heading')
+    const workspace=new MarkdownWorkspace()
+    assert.equal(workspace.choose(root).name,'docs')
+    assert.deepEqual(workspace.entries().map(entry=>entry.kind),['directory','file'])
+    workspace.currentFile=workspace.open('chapter/intro.md')
+    assert.equal(workspace.currentPath(),'chapter/intro.md')
+    assert.deepEqual(workspace.link('../C%C3%A0i%20%C4%91%E1%BA%B7t.md#y%C3%AAu-c%E1%BA%A7u'),{file:target,fragment:'yêu-cầu'})
+    assert.deepEqual(workspace.link('#heading'),{fragment:'heading'})
+    assert.throws(()=>workspace.link('../../outside.md'),/ngoài thư mục/)
+    assert.throws(()=>workspace.link('../missing.md'),/Không tìm thấy/)
+    assert.throws(()=>workspace.open('ignore.txt'),/tệp .md/)
+    if(process.platform!=='win32') {
+      fs.symlinkSync(outside,path.join(root,'escape.md'))
+      assert.throws(()=>workspace.link('../escape.md'),/ngoài thư mục/)
+    }
+  } finally {rmSync(directory,{recursive:true,force:true})}
+})

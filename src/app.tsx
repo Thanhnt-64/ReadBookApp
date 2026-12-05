@@ -7,8 +7,12 @@ import {pdfLayout} from './pdf-layout'
 import {findPdfAnchor,MdReader,messageOf,outline,PdfDocument,Thumbnail,type Heading} from './reader'
 import {interval,nextColor,rangeAt,sameAnchor,uniqueMatches} from './text'
 import type {Anchor,Book,Draft,PdfPageMeasurement,PdfPageSize,Thread} from './types'
+import {MarkdownTree} from './markdown-tree'
 import './style.css'
 
+type ReadingMode=Book['kind']
+type OpenLocation={id:string;path?:string}
+type MarkdownVisit=OpenLocation&{scroll:number}
 type Selection={anchor:Anchor;x:number;y:number;above:number}
 const api=()=>window.margin
 const cap=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,value))
@@ -16,6 +20,12 @@ const date=(value:string)=>new Intl.DateTimeFormat('vi-VN',{dateStyle:'medium',t
 
 function App() {
   const [book,setBook]=useState<Book|null>(null)
+  const [mode,setMode]=useState<ReadingMode>('pdf')
+  const [folder,setFolder]=useState<{name:string;revision:number}|null>(null)
+  const [activePath,setActivePath]=useState<string|undefined>()
+  const [history,setHistory]=useState<MarkdownVisit[]>([])
+  const [mdJump,setMdJump]=useState<{fragment?:string;scroll?:number}|null>(null)
+  const modeRecent=useRef<Partial<Record<ReadingMode,OpenLocation>>>({})
   const [pdf,setPdf]=useState<PDFDocumentProxy|null>(null)
   const [pdfFallback,setPdfFallback]=useState<PdfPageSize|null>(null)
   const [pdfSizes,setPdfSizes]=useState(new Map<number,PdfPageSize>())
@@ -23,7 +33,7 @@ function App() {
   const [viewportHeight,setViewportHeight]=useState(0)
   const [source,setSource]=useState('')
   const [headings,setHeadings]=useState<Heading[]>([])
-  const [recent,setRecent]=useState<{id:string;name:string}[]>([])
+  const [recent,setRecent]=useState<{id:string;name:string;kind:ReadingMode}[]>([])
   const [tab,setTab]=useState<'toc'|'pages'>('toc')
   const [nav,setNav]=useState(true)
   const [page,setPage]=useState(1)
@@ -179,14 +189,14 @@ function App() {
     positionTimer.current=setTimeout(()=>void flushPosition(),150)
   }
 
-  async function open(id?:string) {
+  async function open(id?:string,load?:()=>Promise<Book|null>,kind=mode) {
     if (!api()) {setNotice('Hãy chạy Margin trong Electron bằng npm start.');return}
     if (busy || saving) return
     setNotice('');setBusy(true);setShelf(false);setNotesOpen(false);setNoteJump(null)
     let loading:ReturnType<typeof openPdf>|null=null
     try {
       await flushPosition()
-      const next=await api().open(id)
+      const next=await (load ? load() : api().open(id,kind))
       if (!next) return
       let doc:PDFDocumentProxy|null=null
       let fallback:PdfPageSize|null=null
@@ -219,6 +229,9 @@ function App() {
       if (pdfRef.current) void pdfRef.current.destroy().catch(()=>{})
       pdfRef.current=loading
       bookRef.current=next
+      setMode(next.kind)
+      setActivePath(next.workspacePath)
+      modeRecent.current[next.kind]={id:next.id,path:next.workspacePath}
       restore.current=next.position
       measured.current=sizes
       adjustedScroll.current=null
@@ -236,10 +249,73 @@ function App() {
       setPdf(doc);setPdfFallback(fallback);setPdfSizes(overrides);setSource(doc?'':new TextDecoder().decode(next.data));setBook(next)
       if(doc) void outline(doc).then(items=>{if(bookRef.current===next)setHeadings(items)}).catch(()=>{})
       refresh()
+      return next
     } catch(error) {
       if (loading&&loading!==pdfRef.current) void loading.destroy().catch(()=>{})
       setNotice(messageOf(error))
     } finally {setBusy(false)}
+  }
+
+  async function chooseFolder() {
+    if(busy||saving) return
+    setBusy(true);setNotice('')
+    try {
+      const chosen=await api().chooseMarkdownFolder()
+      if(!chosen) return
+      setFolder(previous=>({name:chosen.name,revision:(previous?.revision ?? 0)+1}))
+      setActivePath(chosen.currentPath)
+      setHistory([])
+      if(book?.kind==='md') modeRecent.current.md={id:book.id,path:chosen.currentPath}
+    } catch(error) {setNotice(messageOf(error))}
+    finally {setBusy(false)}
+  }
+
+  async function switchMode(next:ReadingMode) {
+    if(next===mode || busy || saving) return
+    const last=modeRecent.current[next]
+    if(last) {
+      const file=last.path
+      const reopened=await open(last.id,file!==undefined ? ()=>api().openMarkdownFile(file) : undefined,next)
+      if(reopened) return
+      delete modeRecent.current[next]
+    }
+    void flushPosition()
+    if(pdfRef.current) void pdfRef.current.destroy().catch(()=>{})
+    pdfRef.current=null
+    bookRef.current=null
+    restore.current=null
+    setMode(next);setBook(null);setPdf(null);setSource('');setHeadings([]);setThreads([])
+    setActivePath(undefined);setNotesOpen(false);setNoteJump(null);setShelf(false);setMdJump(null)
+    setNotice(last?'Không mở lại được tài liệu trước. Bạn có thể chọn tệp khác.':'')
+    closeNotes();clearSelection();setTab('toc')
+  }
+
+  async function followMarkdownLink(href:string) {
+    if(!book || book.kind!=='md' || busy || saving || !area.current) return
+    const previous={id:book.id,path:activePath,scroll:area.current.scrollTop}
+    let resolved=false
+    let fragment:string|undefined
+    await open(undefined,async()=>{
+      const result=await api().openMarkdownLink(href)
+      resolved=true
+      fragment=result.fragment
+      return result.book
+    })
+    if(!resolved) return
+    setHistory(items=>[...items.slice(-99),previous])
+    if(fragment!==undefined) setMdJump({fragment})
+  }
+
+  async function goBack() {
+    const previous=history.at(-1)
+    if(!previous || busy || saving) return
+    if(book?.id!==previous.id || activePath!==previous.path) {
+      const file=previous.path
+      const loaded=await open(previous.id,file!==undefined ? ()=>api().openMarkdownFile(file) : undefined)
+      if(!loaded) return
+    }
+    setHistory(items=>items.slice(0,-1))
+    setMdJump({scroll:previous.scroll})
   }
 
   function readPdfPosition(view:HTMLDivElement) {
@@ -270,6 +346,20 @@ function App() {
     }
     view.scrollTop=scroll
   },[book,pdf,layout,zoom])
+
+  useLayoutEffect(()=>{
+    if(!mdJump || !area.current || book?.kind!=='md') return
+    const view=area.current
+    if(mdJump.scroll!==undefined) view.scrollTop=mdJump.scroll
+    else if(!mdJump.fragment) view.scrollTop=0
+    else {
+      const fragment=mdJump.fragment.normalize('NFC')
+      const heading=[...view.querySelectorAll<HTMLElement>('[data-markdown-slug]')].find(item=>item.dataset.markdownSlug?.normalize('NFC')===fragment)
+      if(heading) heading.scrollIntoView({block:'start'})
+      else setNotice('Không tìm thấy tiêu đề #'+mdJump.fragment+' trong tệp Markdown.')
+    }
+    setMdJump(null)
+  },[book,mdJump])
 
   const capture=useCallback((anchor:Anchor,rect:DOMRect)=>{
     translateEpoch.current++
@@ -458,6 +548,7 @@ function App() {
     return ()=>{window.removeEventListener('keydown',key);window.removeEventListener('pointerdown',down)}
   },[clearSelection])
 
+  const modeRecentFiles=recent.filter(file=>file.kind===mode)
   const panel=!!(active||draft)
   const thumbnails=pdf?Array.from({length:Math.min(pdf.numPages,page+2)-Math.max(1,page-2)+1},(_,i)=>Math.max(1,page-2)+i):[]
   const unlinked=threads.filter(t=>t.anchor.detached)
@@ -470,7 +561,11 @@ function App() {
       <div className="identity">
         <div className="mark"><BookOpen size={21}/></div><span>Margin</span>
       </div>
-      <div className="top-book">{book&&<><FileText size={16}/><span>{book.name}</span></>}</div>
+      <div className="mode-switch" aria-label="Chế độ đọc">
+        <button type="button" aria-pressed={mode==='pdf'} disabled={busy||saving} onClick={()=>void switchMode('pdf')}>PDF</button>
+        <button type="button" aria-pressed={mode==='md'} disabled={busy||saving} onClick={()=>void switchMode('md')}>Markdown</button>
+      </div>
+      <div className="top-book">{book&&<><FileText size={16}/><span title={activePath??book.name}>{activePath??book.name}</span></>}</div>
       <div className="top-actions">
         {book&&<div className="notes-index">
           <button className="icon" title="Tất cả ghi chú" aria-label="Tất cả ghi chú"
@@ -490,22 +585,28 @@ function App() {
         </div>}
         {book&&<><button className="action" title="Nhập ghi chú" disabled={busy||saving} onClick={()=>void transfer('import')}><ArrowUpFromLine size={17}/><span>Nhập ghi chú</span></button>
         <button className="action" title="Xuất ghi chú" disabled={busy||saving} onClick={()=>void transfer('export')}><ArrowDownToLine size={17}/><span>Xuất ghi chú</span></button></>}
-        <button className="primary action" disabled={busy||saving} onClick={()=>void open()}><FolderOpen size={18}/><span>Mở tệp</span></button>
+        {mode==='md'&&<button className="action" title="Mở thư mục" disabled={busy||saving} onClick={()=>void chooseFolder()}><FolderOpen size={17}/><span>Mở thư mục</span></button>}
+        <button className="primary action" disabled={busy||saving} onClick={()=>void open()}><FileText size={18}/><span>Mở tệp</span></button>
       </div>
     </header>
     <div className="workspace">
       {nav&&<aside className="navigation">
-        <div className="side-heading"><h2>Điều hướng</h2><button className="icon" title="Thu gọn điều hướng" onClick={()=>setNav(false)}><PanelLeft size={17}/></button></div>
-        <div className="tabs" aria-label="Điều hướng tài liệu">
+        <div className="side-heading"><h2>{mode==='md'?'Thư mục':'Điều hướng'}</h2><button className="icon" title="Thu gọn điều hướng" onClick={()=>setNav(false)}><PanelLeft size={17}/></button></div>
+        {mode==='pdf'&&<div className="tabs" aria-label="Điều hướng tài liệu">
           <button className={tab==='toc'?'chosen':''} onClick={()=>setTab('toc')}><ListTree size={15}/>Mục lục</button>
           <button className={tab==='pages'?'chosen':''} disabled={!pdf} onClick={()=>setTab('pages')}><FileText size={15}/>Trang</button>
-        </div>
+        </div>}
         <div className="nav-content">
+          {mode==='md'&&(folder
+            ? <MarkdownTree key={folder.revision} name={folder.name} selected={activePath} disabled={busy||saving}
+                openFile={file=>void open(undefined,()=>api().openMarkdownFile(file))}/>
+            : <p className="quiet">Mở thư mục để duyệt các tệp Markdown.</p>)}
+          {mode==='md'&&headings.length>0&&<h3 className="markdown-toc-label">Mục lục tệp</h3>}
           {tab==='toc'&&headings.map((heading,index)=><button key={index} className={'toc-item '+(pdf&&heading.target===page?'current':'')}
             style={{paddingLeft:12+heading.depth*13}} onClick={()=>goHeading(heading.target)}>
             <span>{heading.title}</span>{pdf&&<small>{heading.target}</small>}
           </button>)}
-          {tab==='toc'&&!headings.length&&<p className="quiet">{book?'Tài liệu chưa có mục lục.':'Mục lục sẽ hiện khi mở tài liệu.'}</p>}
+          {mode==='pdf'&&tab==='toc'&&!headings.length&&<p className="quiet">{book?'Tài liệu chưa có mục lục.':'Mục lục sẽ hiện khi mở tài liệu.'}</p>}
           {tab==='pages'&&pdf&&thumbnails.map(number=><button className={'thumbnail '+(number===page?'current':'')} key={number} onClick={()=>changePage(number)} aria-label={'Trang '+number}>
             <Thumbnail pdf={pdf} number={number}/><span>{number}</span>
           </button>)}
@@ -513,12 +614,13 @@ function App() {
         </div>
         <div className="side-footer">
           <button className="action" onClick={()=>setShelf(!shelf)} aria-expanded={shelf}><BookOpen size={16}/>Tệp gần đây</button>
-          {shelf&&<div className="shelf">{recent.length?recent.map(item=><button key={item.id} disabled={busy||saving} title={item.name} onClick={()=>void open(item.id)}>{item.name}</button>):<p className="quiet">Chưa có tệp gần đây.</p>}</div>}
+          {shelf&&<div className="shelf">{modeRecentFiles.length?modeRecentFiles.map(item=><button key={item.id} disabled={busy||saving} title={item.name} onClick={()=>void open(item.id)}>{item.name}</button>):<p className="quiet">Chưa có tệp gần đây.</p>}</div>}
         </div>
       </aside>}
       <main className="main">
         <div className="reader-tools">
           <div className="reader-label">{!nav&&<button className="icon" title="Hiện điều hướng" onClick={()=>setNav(true)}><PanelLeft size={18}/></button>}
+            {mode==='md'&&<button className="icon" title="Quay lại" disabled={!history.length||busy||saving} onClick={()=>void goBack()}><ChevronLeft size={18}/></button>}
             <span>{book ? (pdf?'Tài liệu PDF':'Tài liệu Markdown') : 'Thư viện cá nhân'}</span>
           </div>
           {pdf&&<div className="pdf-tools">
@@ -542,13 +644,15 @@ function App() {
           readPdfPosition(view)
         }}>
           {pdf&&layout&&<PdfDocument key={book!.id} pdf={pdf} layout={layout} scroll={pdfScroll} viewportHeight={viewportHeight} zoom={zoom} onMeasure={onMeasure} threads={threads} capture={capture} activate={activate}/>}
-          {book?.kind==='md'&&<MdReader key={book.id} source={source} threads={threads} capture={capture} activate={activate} headings={setHeadings}/>}
+          {book?.kind==='md'&&<MdReader key={book.id} source={source} threads={threads} capture={capture} activate={activate} headings={setHeadings} navigate={href=>void followMarkdownLink(href)}/>}
           {!book&&<section className="welcome">
             <div className="welcome-icon"><BookOpen size={34} strokeWidth={1.45}/></div>
             <h1>Không gian đọc của bạn</h1>
-            <p>Mở một tài liệu PDF hoặc Markdown để bắt đầu đọc, dịch và ghi chú.</p>
-            <button className="primary action" onClick={()=>void open()} disabled={busy}><FolderOpen size={18}/>{busy?'Đang mở…':'Mở tài liệu'}</button>
-            {!!recent.length&&<div className="recent-welcome"><h2>Tệp gần đây</h2>{recent.slice(0,4).map(item=><button key={item.id} disabled={busy} onClick={()=>void open(item.id)}><FileText size={17}/><span>{item.name}</span><ChevronRight size={16}/></button>)}</div>}
+            <p>{mode==='md'?'Mở thư mục hoặc tệp Markdown để bắt đầu đọc.':'Mở một tài liệu PDF để bắt đầu đọc, dịch và ghi chú.'}</p>
+            <button className="primary action" onClick={()=>void (mode==='md' ? chooseFolder() : open())} disabled={busy||saving}>
+              <FolderOpen size={18}/>{busy?'Đang mở…':mode==='md'?'Chọn thư mục Markdown':'Mở tài liệu'}
+            </button>
+            {!!modeRecentFiles.length&&<div className="recent-welcome"><h2>Tệp gần đây</h2>{modeRecentFiles.slice(0,4).map(item=><button key={item.id} disabled={busy} onClick={()=>void open(item.id)}><FileText size={17}/><span>{item.name}</span><ChevronRight size={16}/></button>)}</div>}
           </section>}
         </div>
         {notice&&<div className="toast" role="status"><span>{notice}</span><button className="icon" title="Đóng thông báo" onClick={()=>setNotice('')}><X size={16}/></button></div>}
