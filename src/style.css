@@ -202,3 +202,23 @@ button.primary:hover:not(:disabled){background:#214c37}
 .bookmark-list .note-index-item{flex:1;min-width:0}
 .edit-note textarea{display:block;width:100%;min-height:66px;resize:vertical;margin-bottom:5px}
 .found-message .bubble{outline:2px solid var(--green);outline-offset:2px}
+
+.study-workspace>.main,.study-workspace>.study-notebook{flex:1;min-width:0}
+.study-workspace .reading-area{padding:6px 2px 38px 5px}
+.study-workspace .reader-tools{padding-inline:6px;flex-wrap:wrap;gap:3px}
+.study-workspace .reader-label>span{display:none}
+.study-workspace .reader-tools,.study-workspace .study-title{min-height:48px}
+.reader-actions [aria-pressed="true"]{background:var(--soft);color:var(--green)}
+.study-notebook{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:var(--paper)}
+.study-title,.study-tools,.study-footer{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:4px 7px;border-bottom:1px solid var(--line)}
+.study-title strong{flex:1;min-width:65px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.study-title .action,.study-tools .action{padding-inline:6px}
+.study-tools select{font:inherit;font-size:12px;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:6px 3px}
+.study-scroll{flex:1;min-height:0;overflow:auto;padding:6px 5px 10px 2px;background:inherit}
+.study-editor{min-height:100%;padding:clamp(12px,2vw,24px);font:16px/1.6 "Margin Reading",Georgia,serif;overflow-wrap:anywhere}
+.study-editor:focus{outline:1px solid var(--green);outline-offset:-1px}
+.study-editor p{margin:0 0 .55em}
+.study-editor h1,.study-editor h2{line-height:1.25;margin:.6em 0 .35em}
+.study-page-ref{display:inline-block;padding:0 6px;border-radius:5px;background:var(--soft);color:var(--green);cursor:pointer;font:13px/1.5 "Segoe UI",system-ui,sans-serif}
+.study-page-ref.unlinked-ref{color:var(--muted);text-decoration:underline dotted}
+.study-footer{min-height:32px;border-top:1px solid var(--line);border-bottom:0;font-size:12px;color:var(--muted);justify-content:space-between}

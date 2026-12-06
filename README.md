@@ -31,6 +31,15 @@ Electron Builder tạo bộ cài NSIS trong `release`. Theo mặc định công 
 - Trang PDF thiếu lớp chữ vẫn hiển thị bình thường. Margin báo khi các thao tác theo đoạn cần OCR.
 - Margin lưu trang, zoom và vị trí cuộn. Khi mở PDF, trang đang đọc được ưu tiên cùng các trang lân cận. Kích thước trang được đọc dần và lưu cục bộ theo SHA-256, nên cache vẫn dùng được khi đổi tên tệp. Khi chọn một ghi chú ở xa, trang của ghi chú được nạp trực tiếp. Với Markdown, ứng dụng lưu thêm vị trí ký tự gần đầu vùng đọc để khôi phục khi cách xuống dòng thay đổi.
 
+### Chế độ Học tập và vở Word
+
+Bấm **Học tập** khi đang mở PDF. PDF nằm bên trái và vở soạn bài nằm bên phải. Margin tự lưu một vở cục bộ cho mỗi bản PDF. Dùng tiêu đề, đậm/nghiêng, danh sách, hoàn tác và làm lại để soạn bài.
+
+- Dùng **Chèn trang PDF** để gắn trang đang đọc ngay tại con trỏ trong vở. Bấm tham chiếu để nhảy tới trang bên trái.
+- **Xuất Word** tạo tệp theo quy tắc `Tên sách.pdf` ↔ `Tên sách_bt.docx`. Bản Word giữ định dạng cơ bản. Các tham chiếu trang hoạt động trong Margin.
+- **Nhập Word** yêu cầu tên vở đúng quy tắc. Khi thay vở đang có nội dung, Margin hỏi xác nhận và giữ một bản để khôi phục. Các tham chiếu từ bản PDF khác giữ nguyên dưới dạng chưa liên kết. Bấm tham chiếu và chọn **Gắn lại vào trang** khi đã mở trang thích hợp.
+- Nhập/xuất hỗ trợ chữ, tiêu đề, đậm/nghiêng và danh sách đơn giản. Ảnh, công thức và bố cục Word phức tạp có thể không được giữ lại.
+
 ### Tìm kiếm và quay lại vị trí đọc
 
 - **Ctrl+F** tìm trong tệp đang đọc. Dùng **Enter** hoặc **Shift+Enter** để tới kết quả sau hoặc trước. Với Markdown đã mở thư mục, bật **Cả thư mục** để tìm các tệp chứa từ khóa và mở kết quả. Tìm PDF dựa vào lớp chữ. Tìm cả thư mục hiển thị tối đa 200 tệp và bỏ qua tệp Markdown lớn hơn 8 MiB.

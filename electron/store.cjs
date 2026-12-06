@@ -1,3 +1,4 @@
+const {checkStudy}=require('./study-document.cjs')
 const {DatabaseSync} = require('node:sqlite')
 const {randomUUID, createHash} = require('node:crypto')
 const fs = require('node:fs')
@@ -62,6 +63,7 @@ class Store {
       CREATE TABLE IF NOT EXISTS document(id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, position TEXT NOT NULL, opened INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS pdf_page_size_v1(document_id TEXT NOT NULL REFERENCES document(id), page INTEGER NOT NULL,
         width REAL NOT NULL, height REAL NOT NULL, PRIMARY KEY(document_id,page));
+      CREATE TABLE IF NOT EXISTS study_notebook(document_id TEXT PRIMARY KEY REFERENCES document(id), body TEXT NOT NULL, backup TEXT);
       CREATE TABLE IF NOT EXISTS bookmark(id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES document(id), position TEXT NOT NULL, created TEXT NOT NULL, excerpt TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS bookmarks_by_document ON bookmark(document_id);
       CREATE TABLE IF NOT EXISTS profile(id TEXT PRIMARY KEY, name TEXT NOT NULL, local INTEGER NOT NULL DEFAULT 0);
@@ -132,6 +134,25 @@ class Store {
       const insert=this.db.prepare('INSERT OR REPLACE INTO pdf_page_size_v1(document_id,page,width,height) VALUES(?,?,?,?)')
       for(const {page,width,height} of sizes) insert.run(id,page,width,height)
     })
+  }
+  study(id) {
+    const doc=this.doc(id)
+    check(doc.kind==='pdf','Vở học tập chỉ dùng với PDF.')
+    const record=this.get('SELECT body,backup FROM study_notebook WHERE document_id=?',id)
+    return {hash:doc.hash,name:doc.name.replace(/\.pdf$/i,'')+'_bt.docx',blocks:record ? JSON.parse(record.body) : [],hasBackup:record?.backup!=null}
+  }
+  saveStudy(id,blocks,replace=false) {
+    this.study(id)
+    checkStudy(blocks)
+    const body=JSON.stringify(blocks)
+    this.run(`INSERT INTO study_notebook(document_id,body) VALUES(?,?)
+      ON CONFLICT(document_id) DO UPDATE SET body=excluded.body,
+      backup=CASE WHEN ? THEN study_notebook.body ELSE study_notebook.backup END`,id,body,replace ? 1 : 0)
+  }
+  restoreStudy(id) {
+    check(this.study(id).hasBackup,'Không có vở để khôi phục.')
+    this.run('UPDATE study_notebook SET body=backup,backup=body WHERE document_id=?',id)
+    return this.study(id)
   }
   checkPosition(p) {
     check(p && natural(p.page) && p.page > 0 && natural(p.scroll) && Number.isFinite(p.zoom) && p.zoom >= .5 && p.zoom <= 2.5 &&

@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowDownToLine,ArrowUpFromLine,Bookmark as BookmarkIcon,BookmarkPlus,BookOpen,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,Moon,PanelLeft,Plus,Search,Send,Sun,Trash2,X} from 'lucide-react'
+import {ArrowDownToLine,ArrowUpFromLine,Bookmark as BookmarkIcon,BookmarkPlus,BookOpen,Columns2,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,Moon,PanelLeft,Plus,Search,Send,Sun,Trash2,X} from 'lucide-react'
 import type {PDFDocumentProxy} from 'pdfjs-dist'
 import {openPdf,pdfRangeAt,pdfText} from './pdf'
 import {pdfLayout} from './pdf-layout'
@@ -9,6 +9,7 @@ import {interval,nextColor,rangeAt,sameAnchor,uniqueMatches} from './text'
 import type {Anchor,Book,Bookmark,Draft,PdfPageMeasurement,PdfPageSize,ReadingPosition,Thread,WorkspaceMatch} from './types'
 import {MarkdownTree} from './markdown-tree'
 import {findText,ReaderSearch,type SearchHit} from './reader-search'
+import {StudyNotebookPane} from './study-notebook'
 import './style.css'
 
 type ReadingMode=Book['kind']
@@ -30,6 +31,7 @@ function markdownOffset(view:HTMLDivElement) {
 
 function App() {
   const [book,setBook]=useState<Book|null>(null)
+  const [study,setStudy]=useState(false)
   const [dark,setDark]=useState(()=>localStorage.getItem('margin-theme')==='dark')
   useLayoutEffect(()=>{
     document.documentElement.dataset.theme=dark?'dark':'light'
@@ -170,7 +172,7 @@ function App() {
     setEdit(null);setNoteMessage(null);setActive(null);setDraft(null);setRelocating(null);setBody('');setReply(undefined);setImage(null)
   }
   const activate=useCallback((thread:Thread)=>{
-    setEdit(null);setNoteMessage(null);setActive(thread);setDraft(null);setReply(undefined);setBody('');setImage(null)
+    setStudy(false);setEdit(null);setNoteMessage(null);setActive(thread);setDraft(null);setReply(undefined);setBody('');setImage(null)
     setRelocating(null)
     clearSelection()
   },[clearSelection])
@@ -247,6 +249,7 @@ function App() {
       if (pdfRef.current) void pdfRef.current.destroy().catch(()=>{})
       pdfRef.current=loading
       bookRef.current=next
+      setStudy(false)
       setMode(next.kind)
       setActivePath(next.workspacePath)
       modeRecent.current[next.kind]={id:next.id,path:next.workspacePath}
@@ -302,7 +305,7 @@ function App() {
     pdfRef.current=null
     bookRef.current=null
     restore.current=null
-    setMode(next);setBook(null);setPdf(null);setSource('');setHeadings([]);setThreads([])
+    setStudy(false);setMode(next);setBook(null);setPdf(null);setSource('');setHeadings([]);setThreads([])
     setActivePath(undefined);setNotesOpen(false);setNoteJump(null);setShelf(false);setMdJump(null)
     setFindOpen(false);setFindRequest(null);setGotoOpen(false);setBookmarksOpen(false);setBookmarks([])
     setNotice(last?'Không mở lại được tài liệu trước. Bạn có thể chọn tệp khác.':'')
@@ -591,6 +594,15 @@ function App() {
     }
     clearSelection();setZoom(next)
   }
+  useLayoutEffect(()=>{
+    if(!study || !layout || !area.current) return
+    const view=area.current
+    const css=getComputedStyle(view)
+    const available=view.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)
+    const fit=Math.floor(100*available/layout.size(page).width)/100
+    if(fit<zoom) changeZoom(fit)
+  },[study])
+
   async function translateSelection() {
     if (!selection) return
     const epoch=++translateEpoch.current
@@ -778,8 +790,8 @@ function App() {
         <button className="primary action" disabled={busy||saving} onClick={()=>void open()}><FileText size={18}/><span>Mở tệp</span></button>
       </div>
     </header>
-    <div className="workspace">
-      {nav&&<aside className="navigation">
+    <div className={study?'workspace study-workspace':'workspace'}>
+      {nav&&!study&&<aside className="navigation">
         <div className="side-heading"><h2>{mode==='md'?'Thư mục':'Điều hướng'}</h2><button className="icon" title="Thu gọn điều hướng" onClick={()=>setNav(false)}><PanelLeft size={17}/></button></div>
         {mode==='pdf'&&<div className="tabs" aria-label="Điều hướng tài liệu">
           <button className={tab==='toc'?'chosen':''} onClick={()=>setTab('toc')}><ListTree size={15}/>Mục lục</button>
@@ -808,7 +820,7 @@ function App() {
       </aside>}
       <main className="main">
         <div className="reader-tools">
-          <div className="reader-label">{!nav&&<button className="icon" title="Hiện điều hướng" onClick={()=>setNav(true)}><PanelLeft size={18}/></button>}
+          <div className="reader-label">{!nav&&!study&&<button className="icon" title="Hiện điều hướng" onClick={()=>setNav(true)}><PanelLeft size={18}/></button>}
             {(book||history.length>0)&&<button className="icon" title="Quay lại" disabled={!history.length||busy||saving} onClick={()=>void goBack()}><ChevronLeft size={18}/></button>}
             <span>{book ? (pdf?'Tài liệu PDF':'Tài liệu Markdown') : 'Thư viện cá nhân'}</span>
           </div>
@@ -822,6 +834,7 @@ function App() {
             <button className="icon" title="Phóng to" disabled={zoom>=2.5} onClick={()=>changeZoom(zoom+.15)}><Plus size={17}/></button>
           </div>}
           {(book||(mode==='md'&&folder))&&<div className="reader-actions">
+            {pdf&&<button className="icon" title="Học tập" aria-label="Học tập" aria-pressed={study} disabled={busy||saving} onClick={()=>setStudy(value=>!value)}><Columns2 size={18}/></button>}
             <button className="icon" title="Tìm trong tài liệu (Ctrl+F)" onClick={()=>{setGotoOpen(false);setFindOpen(!findOpen);setFindRequest(null)}}><Search size={17}/></button>
             {book&&<><button className="icon" title="Đánh dấu vị trí" disabled={busy||saving} onClick={()=>void addBookmark()}><BookmarkPlus size={17}/></button>
             <div className="bookmark-menu">
@@ -874,7 +887,8 @@ function App() {
         {notice&&<div className="toast" role="status"><span>{notice}</span><button className="icon" title="Đóng thông báo" onClick={()=>setNotice('')}><X size={16}/></button></div>}
         {relocating&&<div className="toast relocation" role="status">Chọn đoạn mới rồi bấm Gắn vị trí.<button className="action" onClick={()=>setRelocating(null)}>Hủy</button></div>}
       </main>
-      {panel&&<aside className="thread-panel">
+      {study&&pdf&&book&&<StudyNotebookPane key={book.id} id={book.id} page={page} pageCount={pdf.numPages} jump={changePage}/>}
+      {panel&&!study&&<aside className="thread-panel">
         <div className="thread-title"><div><MessageCircle size={18}/><h2>Ghi chú</h2></div><button className="icon" title="Đóng ghi chú" disabled={saving} onClick={closeNotes}><X size={19}/></button></div>
         {active?.anchor.detached&&<div className="detached-notice"><p>Luồng này chưa có vị trí trong tài liệu.</p><button className="action" onClick={()=>setRelocating(active)}>Chọn lại vị trí</button></div>}
         <div className="messages">

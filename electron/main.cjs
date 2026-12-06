@@ -1,3 +1,4 @@
+const {exportStudy,importStudy,MAX_STUDY_BYTES}=require('./study-document.cjs')
 const {app, BrowserWindow, dialog, ipcMain, session} = require('electron')
 const {randomUUID} = require('node:crypto')
 const fs = require('node:fs')
@@ -78,6 +79,42 @@ app.whenReady().then(()=>{
   handle('add-bookmark',(id,position,excerpt)=>store.addBookmark(id,position,excerpt))
   handle('delete-bookmark',(id,bookmark)=>store.deleteBookmark(id,bookmark))
   handle('edit-message',(id,thread,message,body)=>store.editMessage(id,thread,message,body))
+  handle('study',id=>store.study(id))
+  ipcMain.on('margin:save-study',(event,id,blocks,replace)=>{
+    try {
+      check(win && event.senderFrame===win.webContents.mainFrame)
+      store.saveStudy(id,blocks,replace===true)
+      event.returnValue={ok:true}
+    } catch(error) {event.returnValue={ok:false,message:error.message}}
+  })
+  handle('restore-study',id=>store.restoreStudy(id))
+  handle('export-study',async id=>{
+    const notebook=store.study(id)
+    const chosen=await dialog.showSaveDialog(win,{defaultPath:notebook.name,filters:[{name:'Word',extensions:['docx']}]})
+    if(chosen.canceled) return false
+    const file=chosen.filePath
+    check(path.basename(file).normalize('NFC').toLowerCase()===notebook.name.normalize('NFC').toLowerCase(),'Tên vở phải là '+notebook.name+'.')
+    const temporary=file+'.'+randomUUID()+'.tmp'
+    try {
+      fs.writeFileSync(temporary,await exportStudy(notebook.blocks),{flag:'wx'})
+      fs.renameSync(temporary,file)
+    } finally {fs.rmSync(temporary,{force:true})}
+    return true
+  })
+  handle('import-study',async id=>{
+    const notebook=store.study(id)
+    const chosen=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Word',extensions:['docx']}]})
+    if(chosen.canceled) return null
+    const file=chosen.filePaths[0]
+    check(path.basename(file).normalize('NFC').toLowerCase()===notebook.name.normalize('NFC').toLowerCase(),'Tên vở phải là '+notebook.name+'.')
+    const html=await importStudy(readBounded(file,MAX_STUDY_BYTES))
+    if(notebook.blocks.some(block=>block.lines.some(line=>line.some(run=>run.text.trim())))) {
+      const confirmation=await dialog.showMessageBox(win,{type:'warning',buttons:['Hủy','Thay vở'],cancelId:0,defaultId:0,
+        message:'Thay nội dung vở học tập?',detail:'Margin giữ một bản để bạn có thể khôi phục vở trước khi nhập.'})
+      if(confirmation.response!==1) return null
+    }
+    return html
+  })
   handle('position',(id,position)=>store.position(id,position))
   ipcMain.on('margin:flush-position',(event,id,position)=>{
     try {

@@ -195,3 +195,37 @@ test('Persist bookmarks and merge edited notes without reverting newer text',()=
     rmSync(root,{recursive:true,force:true})
   }
 })
+
+test('Keep one study notebook per PDF and round-trip Word formatting and page references',async()=>{
+  const {exportStudy,importStudy}=require('../electron/study-document.cjs')
+  const root=mkdtempSync(path.join(tmpdir(),'margin-study-'))
+  const store=new Store(root)
+  try {
+    const book=store.open('fixtures/reading.pdf')
+    const empty=store.study(book.id)
+    assert.equal(empty.name,'reading_bt.docx')
+    assert.deepEqual(empty.blocks,[])
+    const ref='margin_pdf_'+empty.hash+'_2'
+    const basic=[
+      {kind:'h1',lines:[[{text:'Bài tập'}]]},
+      {kind:'ol',lines:[[{text:'Một',bold:true}],[{text:'Hai',italic:true}]]},
+      {kind:'p',lines:[[{text:'Trang 2',ref}]]}
+    ]
+    store.saveStudy(book.id,basic)
+    const copied=path.join(root,'renamed.pdf')
+    copyFileSync('fixtures/reading.pdf',copied)
+    const renamed=store.open(copied)
+    assert.equal(renamed.id,book.id)
+    assert.equal(store.study(renamed.id).name,'renamed_bt.docx')
+    assert.deepEqual(store.study(renamed.id).blocks,basic)
+    const html=await importStudy(await exportStudy(basic))
+    assert.match(html,/<h1>Bài tập<\/h1>/)
+    assert.match(html,/<ol><li><strong>Một<\/strong><\/li><li><em>Hai<\/em><\/li><\/ol>/)
+    assert(html.includes('<a href="#'+ref+'">Trang 2</a>'))
+    store.saveStudy(book.id,[],true)
+    assert.deepEqual(store.restoreStudy(book.id).blocks,basic)
+  } finally {
+    store.db.close()
+    rmSync(root,{recursive:true,force:true})
+  }
+})

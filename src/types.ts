@@ -14,7 +14,15 @@ export type Bookmark={id:string;position:ReadingPosition;created:string;excerpt:
 export type WorkspaceMatch={path:string;excerpt:string}
 export type Book = {id:string; name:string; kind:'pdf'|'md'; position:ReadingPosition; bookmarks:Bookmark[]; data:Uint8Array; threads:Thread[]; pdfSizes?:PdfPageMeasurement[]; workspacePath?:string}
 export type Draft = {token:string; name:string}
+export type StudyRun={text:string;bold?:boolean;italic?:boolean;ref?:string}
+export type StudyBlock={kind:'p'|'h1'|'h2'|'ul'|'ol';lines:StudyRun[][]}
+export type StudyNotebook={hash:string;name:string;blocks:StudyBlock[];hasBackup:boolean}
 export interface MarginApi {
+  study(id:string):Promise<StudyNotebook>
+  saveStudy(id:string,blocks:StudyBlock[],replace?:boolean):{ok:true}|{ok:false;message:string}
+  importStudy(id:string):Promise<string|null>
+  exportStudy(id:string):Promise<boolean>
+  restoreStudy(id:string):Promise<StudyNotebook>
   open(id?:string,kind?:Book['kind']): Promise<Book|null>
   chooseMarkdownFolder():Promise<{name:string;currentPath?:string}|null>
   markdownEntries(path:string):Promise<DirectoryEntry[]>
