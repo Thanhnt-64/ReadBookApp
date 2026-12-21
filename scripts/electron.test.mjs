@@ -104,9 +104,9 @@ function longPdf(count) {
   const objects=[
     '<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>',
     `<< /Type /Pages /Kids [${groupRefs}] /Count ${count} >>`,
-    '<< /Type /Outlines /First 4 0 R /Last 5 0 R /Count 2 >>',
-    `<< /Title (Start) /Parent 3 0 R /Next 5 0 R /Dest [${firstPage} 0 R /Fit] >>`,
-    `<< /Title (End) /Parent 3 0 R /Prev 4 0 R /Dest [${lastPage} 0 R /Fit] >>`,
+    '<< /Type /Outlines /First 4 0 R /Last 4 0 R /Count 2 >>',
+    `<< /Title (Start) /Parent 3 0 R /First 5 0 R /Last 5 0 R /Count 1 /Dest [${firstPage} 0 R /Fit] >>`,
+    `<< /Title (End) /Parent 4 0 R /Dest [${lastPage} 0 R /Fit] >>`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     `<< /Length ${text.length} >>\nstream\n${text}\nendstream`
   ]
@@ -374,7 +374,16 @@ try {
   await open(largeBook)
   console.log('19,000-page PDF first page rendered in',Math.round(performance.now()-startOpen),'ms')
   assert((await page.locator('.pdf-slot').count())<12)
-  await page.getByRole('button',{name:/End.*19000/}).click()
+  const pdfBranch=page.getByRole('button',{name:'Mục con của Start',exact:true})
+  const pdfChild=page.getByRole('button',{name:/End.*19000/})
+  await pdfChild.waitFor()
+  assert.equal(await pdfBranch.getAttribute('aria-expanded'),'true')
+  await pdfBranch.click()
+  await pdfChild.waitFor({state:'detached'})
+  assert.equal(await pdfBranch.getAttribute('aria-expanded'),'false')
+  await page.locator('.page-number').getByText('1 / 19000').waitFor()
+  await pdfBranch.click()
+  await pdfChild.click()
   await page.locator('.page-number').getByText('19000 / 19000').waitFor()
   const farPage=page.locator('[data-pdf-page="19000"]')
   await farPage.locator('.pdf-paper[aria-busy="false"]').waitFor()
@@ -422,7 +431,7 @@ try {
     '[Yêu cầu cài đặt](../guide/Install%20Me.md#yêu-cầu)\n\n[Ra ngoài thư mục](../../outside.md)')
   await writeFile(path.join(docs,'guide','Install Me.md'),
     '# Install\n\n'+'A paragraph before the heading.\n\n'.repeat(45)+
-    '## Yêu cầu\n\n[Thao tác kế tiếp](#thao-tác)\n\n'+'Further text.\n\n'.repeat(40)+'## Thao tác\n\nDone.')
+    '## Yêu cầu\n\n[Thao tác kế tiếp](#thao-tác)\n\n#### Chi tiết\n\n'+'Further text.\n\n'.repeat(40)+'## Thao tác\n\nDone.')
   await writeFile(path.join(root,'outside.md'),'# Outside')
 
   await page.getByRole('button',{name:'Markdown',exact:true}).click()
@@ -439,6 +448,21 @@ try {
   await sourceLink.click()
   const requirement=page.locator('article').getByRole('heading',{name:'Yêu cầu',exact:true})
   await requirement.waitFor()
+  const markdownToc=page.locator('.navigation')
+  const mdRoot=markdownToc.getByRole('button',{name:'Mục con của Install',exact:true})
+  const mdBranch=markdownToc.getByRole('button',{name:'Mục con của Yêu cầu',exact:true})
+  const mdChild=markdownToc.getByRole('button',{name:'Chi tiết',exact:true})
+  const mdSibling=markdownToc.getByRole('button',{name:'Thao tác',exact:true})
+  await mdRoot.click()
+  await mdBranch.waitFor({state:'detached'})
+  await mdChild.waitFor({state:'detached'})
+  await mdRoot.click()
+  await mdChild.waitFor()
+  await mdBranch.click()
+  await mdChild.waitFor({state:'detached'})
+  await mdSibling.waitFor()
+  await mdBranch.click()
+  await mdChild.waitFor()
   assert.equal(await tree.getByRole('button',{name:'Install Me.md'}).getAttribute('aria-current'),'page')
   assert(await requirement.evaluate(heading=>{
     const view=heading.closest('.reading-area').getBoundingClientRect()

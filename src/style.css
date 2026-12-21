@@ -224,13 +224,14 @@ button.primary:hover:not(:disabled){background:#214c37}
 .study-footer{min-height:32px;border-top:1px solid var(--line);border-bottom:0;font-size:12px;color:var(--muted);justify-content:space-between}
 
 .toc-row{display:flex;align-items:center;gap:1px;border-radius:7px;--toc-marked-bg:#f8e9af;--toc-marked-ink:#624409}
-.toc-row .toc-item{flex:1;min-width:0;padding-right:4px}
+.toc-row .toc-item{flex:1;min-width:0;padding-inline:2px 4px}
 .toc-row .toc-item span{min-width:0}
 .toc-row .toc-item:disabled{opacity:1}
 .toc-major span{font-weight:700}
+.toc-toggle.icon,.toc-toggle-spacer{width:20px;height:28px;flex:none}
 .toc-mark.icon{width:24px;height:28px}
 .toc-row.is-marked{background:var(--toc-marked-bg);color:var(--toc-marked-ink)}
-.toc-row.is-marked :is(.toc-item,.toc-item small,.toc-mark){color:inherit}
+.toc-row.is-marked :is(.toc-item,.toc-item small,.toc-mark,.toc-toggle){color:inherit}
 .toc-row.is-marked .toc-item.current{background:transparent;box-shadow:inset 2px 0 currentColor}
 .toc-row.is-marked button:hover:not(:disabled){background:#996b1518;color:inherit}
 .toc-mark[aria-pressed="true"] svg{fill:currentColor}

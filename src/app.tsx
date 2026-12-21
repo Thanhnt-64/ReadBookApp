@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowDownToLine,ArrowUpFromLine,Bookmark as BookmarkIcon,BookmarkPlus,BookOpen,Columns2,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,Moon,PanelLeft,Plus,Search,Send,Star,Sun,Trash2,X} from 'lucide-react'
+import {ArrowDownToLine,ArrowUpFromLine,Bookmark as BookmarkIcon,BookmarkPlus,BookOpen,Columns2,ChevronDown,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,Moon,PanelLeft,Plus,Search,Send,Star,Sun,Trash2,X} from 'lucide-react'
 import type {PDFDocumentProxy} from 'pdfjs-dist'
 import {openPdf,pdfRangeAt,pdfText} from './pdf'
 import {pdfLayout} from './pdf-layout'
@@ -50,6 +50,19 @@ function App() {
   const [viewportHeight,setViewportHeight]=useState(0)
   const [source,setSource]=useState('')
   const [headings,setHeadings]=useState<Heading[]>([])
+  const [collapsedHeadings,setCollapsedHeadings]=useState(new Set<string>())
+  const visibleHeadings=useMemo(()=>{
+    const visible:{heading:Heading;hasChildren:boolean}[]=[]
+    let collapsedDepth:number|undefined
+    for(const [index,heading] of headings.entries()) {
+      if(collapsedDepth!==undefined && heading.depth>collapsedDepth) continue
+      const next=headings[index+1]
+      const hasChildren=Boolean(next && next.depth>heading.depth)
+      visible.push({heading,hasChildren})
+      collapsedDepth=hasChildren && collapsedHeadings.has(heading.key) ? heading.depth : undefined
+    }
+    return visible
+  },[headings,collapsedHeadings])
   const [outlineMarks,setOutlineMarks]=useState(new Set<string>())
   const pendingOutlineMarks=useRef(new Set<string>())
   const [recent,setRecent]=useState<{id:string;name:string;kind:ReadingMode}[]>([])
@@ -250,6 +263,7 @@ function App() {
       await flushPosition()
       if (pdfRef.current) void pdfRef.current.destroy().catch(()=>{})
       pdfRef.current=loading
+      if(bookRef.current?.id!==next.id) setCollapsedHeadings(new Set())
       bookRef.current=next
       setStudy(false)
       setMode(next.kind)
@@ -308,6 +322,7 @@ function App() {
     bookRef.current=null
     restore.current=null
     setStudy(false);setMode(next);setBook(null);setPdf(null);setSource('');setHeadings([]);setOutlineMarks(new Set());setThreads([])
+    setCollapsedHeadings(new Set())
     setActivePath(undefined);setNotesOpen(false);setNoteJump(null);setShelf(false);setMdJump(null)
     setFindOpen(false);setFindRequest(null);setGotoOpen(false);setBookmarksOpen(false);setBookmarks([])
     setNotice(last?'Không mở lại được tài liệu trước. Bạn có thể chọn tệp khác.':'')
@@ -362,6 +377,15 @@ function App() {
   }
 
   const [readingJump,setReadingJump]=useState<(ReadingPosition&{anchor?:boolean;width?:number})|null>(null)
+  function toggleHeading(key:string) {
+    setCollapsedHeadings(previous=>{
+      const next=new Set(previous)
+      if(next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
   async function toggleOutlineMark(key:string) {
     if(!book || busy || saving) return
     const request=book.id+'/'+key
@@ -825,14 +849,22 @@ function App() {
                 openFile={file=>void open(undefined,()=>api().openMarkdownFile(file))}/>
             : <p className="quiet">Mở thư mục để duyệt các tệp Markdown.</p>)}
           {mode==='md'&&headings.length>0&&<h3 className="markdown-toc-label">Mục lục tệp</h3>}
-          {tab==='toc'&&headings.map(heading=>{
+          {tab==='toc'&&visibleHeadings.map(({heading,hasChildren})=>{
             const marked=outlineMarks.has(heading.key)
+            const expanded=!collapsedHeadings.has(heading.key)
             const target=heading.target
             const current=pdf&&target===page
-            return <div key={heading.key} className={'toc-row'+(marked?' is-marked':'')}>
+            return <div key={heading.key} className={'toc-row'+(marked?' is-marked':'')}
+              style={{paddingLeft:Math.min(heading.depth-topHeadingDepth,6)*13}}>
+              {hasChildren
+                ? <button type="button" className="icon toc-toggle" aria-expanded={expanded}
+                    aria-label={'Mục con của '+heading.title} title={expanded?'Thu gọn mục con':'Mở rộng mục con'}
+                    onClick={()=>toggleHeading(heading.key)}>
+                    {expanded?<ChevronDown size={15} aria-hidden="true"/>:<ChevronRight size={15} aria-hidden="true"/>}
+                  </button>
+                : <span className="toc-toggle-spacer" aria-hidden="true"/>}
               <button className={'toc-item'+(current?' current':'')+(heading.depth===topHeadingDepth?' toc-major':'')}
                 disabled={target===undefined} aria-current={current?'location':undefined}
-                style={{paddingLeft:12+Math.min(heading.depth-topHeadingDepth,6)*13}}
                 onClick={()=>{if(target!==undefined) goHeading(target)}}>
                 <span>{heading.title}</span>{pdf&&target!==undefined&&<small>{target}</small>}
               </button>
