@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowDownToLine,ArrowUpFromLine,Bookmark as BookmarkIcon,BookmarkPlus,BookOpen,Columns2,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,Moon,PanelLeft,Plus,Search,Send,Sun,Trash2,X} from 'lucide-react'
+import {ArrowDownToLine,ArrowUpFromLine,Bookmark as BookmarkIcon,BookmarkPlus,BookOpen,Columns2,ChevronLeft,ChevronRight,FileText,FolderOpen,ImagePlus,Languages,ListTree,NotebookTabs,MessageCircle,Minus,Moon,PanelLeft,Plus,Search,Send,Star,Sun,Trash2,X} from 'lucide-react'
 import type {PDFDocumentProxy} from 'pdfjs-dist'
 import {openPdf,pdfRangeAt,pdfText} from './pdf'
 import {pdfLayout} from './pdf-layout'
@@ -50,6 +50,8 @@ function App() {
   const [viewportHeight,setViewportHeight]=useState(0)
   const [source,setSource]=useState('')
   const [headings,setHeadings]=useState<Heading[]>([])
+  const [outlineMarks,setOutlineMarks]=useState(new Set<string>())
+  const pendingOutlineMarks=useRef(new Set<string>())
   const [recent,setRecent]=useState<{id:string;name:string;kind:ReadingMode}[]>([])
   const [tab,setTab]=useState<'toc'|'pages'>('toc')
   const [nav,setNav]=useState(true)
@@ -266,7 +268,7 @@ function App() {
         if(firstMeasurement) void api().savePdfSizes(next.id,[firstMeasurement]).catch(()=>{})
       }
       setPage(target);setZoom(next.position.zoom);setBookmarks(next.bookmarks ?? [])
-      setHeadings([]);setThreads(next.threads);closeNotes();clearSelection();setTab('toc')
+      setHeadings([]);setOutlineMarks(new Set(next.outlineMarks));setThreads(next.threads);closeNotes();clearSelection();setTab('toc')
       setPdf(doc);setPdfFallback(fallback);setPdfSizes(overrides);setSource(doc?'':new TextDecoder().decode(next.data));setBook(next)
       if(doc) void outline(doc).then(items=>{if(bookRef.current===next)setHeadings(items)}).catch(()=>{})
       refresh()
@@ -305,7 +307,7 @@ function App() {
     pdfRef.current=null
     bookRef.current=null
     restore.current=null
-    setStudy(false);setMode(next);setBook(null);setPdf(null);setSource('');setHeadings([]);setThreads([])
+    setStudy(false);setMode(next);setBook(null);setPdf(null);setSource('');setHeadings([]);setOutlineMarks(new Set());setThreads([])
     setActivePath(undefined);setNotesOpen(false);setNoteJump(null);setShelf(false);setMdJump(null)
     setFindOpen(false);setFindRequest(null);setGotoOpen(false);setBookmarksOpen(false);setBookmarks([])
     setNotice(last?'Không mở lại được tài liệu trước. Bạn có thể chọn tệp khác.':'')
@@ -360,6 +362,25 @@ function App() {
   }
 
   const [readingJump,setReadingJump]=useState<(ReadingPosition&{anchor?:boolean;width?:number})|null>(null)
+  async function toggleOutlineMark(key:string) {
+    if(!book || busy || saving) return
+    const request=book.id+'/'+key
+    if(pendingOutlineMarks.current.has(request)) return
+    const marked=!outlineMarks.has(key)
+    pendingOutlineMarks.current.add(request)
+    try {
+      await api().setOutlineMark(book.id,key,marked)
+      if(bookRef.current?.id!==book.id) return
+      setOutlineMarks(previous=>{
+        const next=new Set(previous)
+        if(marked) next.add(key)
+        else next.delete(key)
+        return next
+      })
+    } catch(error) {setNotice(messageOf(error))}
+    finally {pendingOutlineMarks.current.delete(request)}
+  }
+
   async function addBookmark() {
     const visit=readingVisit()
     if(!visit || busy || saving) return
@@ -735,6 +756,7 @@ function App() {
     return ()=>{window.removeEventListener('keydown',key);window.removeEventListener('pointerdown',down)}
   },[clearSelection,book,folder,mode,pdf,page,busy,saving,history])
 
+  const topHeadingDepth=headings.reduce((depth,heading)=>Math.min(depth,heading.depth),Infinity)
   const modeRecentFiles=recent.filter(file=>file.kind===mode)
   const filteredNoteQuery=noteQuery.trim().toLocaleLowerCase()
   const noteMatches=threads.flatMap(thread=>{
@@ -803,10 +825,24 @@ function App() {
                 openFile={file=>void open(undefined,()=>api().openMarkdownFile(file))}/>
             : <p className="quiet">Mở thư mục để duyệt các tệp Markdown.</p>)}
           {mode==='md'&&headings.length>0&&<h3 className="markdown-toc-label">Mục lục tệp</h3>}
-          {tab==='toc'&&headings.map((heading,index)=><button key={index} className={'toc-item '+(pdf&&heading.target===page?'current':'')}
-            style={{paddingLeft:12+heading.depth*13}} onClick={()=>goHeading(heading.target)}>
-            <span>{heading.title}</span>{pdf&&<small>{heading.target}</small>}
-          </button>)}
+          {tab==='toc'&&headings.map(heading=>{
+            const marked=outlineMarks.has(heading.key)
+            const target=heading.target
+            const current=pdf&&target===page
+            return <div key={heading.key} className={'toc-row'+(marked?' is-marked':'')}>
+              <button className={'toc-item'+(current?' current':'')+(heading.depth===topHeadingDepth?' toc-major':'')}
+                disabled={target===undefined} aria-current={current?'location':undefined}
+                style={{paddingLeft:12+Math.min(heading.depth-topHeadingDepth,6)*13}}
+                onClick={()=>{if(target!==undefined) goHeading(target)}}>
+                <span>{heading.title}</span>{pdf&&target!==undefined&&<small>{target}</small>}
+              </button>
+              <button type="button" className="icon toc-mark" disabled={busy||saving} aria-pressed={marked}
+                title={marked?'Bỏ đánh dấu':'Đánh dấu mục quan trọng'}
+                aria-label={'Mục quan trọng '+heading.title} onClick={()=>void toggleOutlineMark(heading.key)}>
+                <Star size={15} aria-hidden="true"/>
+              </button>
+            </div>
+          })}
           {mode==='pdf'&&tab==='toc'&&!headings.length&&<p className="quiet">{book?'Tài liệu chưa có mục lục.':'Mục lục sẽ hiện khi mở tài liệu.'}</p>}
           {tab==='pages'&&pdf&&thumbnails.map(number=><button className={'thumbnail '+(number===page?'current':'')} key={number} onClick={()=>changePage(number)} aria-label={'Trang '+number}>
             <Thumbnail pdf={pdf} number={number}/><span>{number}</span>

@@ -76,6 +76,7 @@ app.whenReady().then(()=>{
   })
   handle('recent',()=>store.all('SELECT id,name,kind FROM document ORDER BY opened DESC LIMIT 12'))
   handle('search-markdown',(query)=>markdown.search(query))
+  handle('set-outline-mark',(id,key,marked)=>store.setOutlineMark(id,key,marked))
   handle('add-bookmark',(id,position,excerpt)=>store.addBookmark(id,position,excerpt))
   handle('delete-bookmark',(id,bookmark)=>store.deleteBookmark(id,bookmark))
   handle('edit-message',(id,thread,message,body)=>store.editMessage(id,thread,message,body))

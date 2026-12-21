@@ -64,6 +64,7 @@ class Store {
       CREATE TABLE IF NOT EXISTS pdf_page_size_v1(document_id TEXT NOT NULL REFERENCES document(id), page INTEGER NOT NULL,
         width REAL NOT NULL, height REAL NOT NULL, PRIMARY KEY(document_id,page));
       CREATE TABLE IF NOT EXISTS study_notebook(document_id TEXT PRIMARY KEY REFERENCES document(id), body TEXT NOT NULL, backup TEXT);
+      CREATE TABLE IF NOT EXISTS outline_mark(document_id TEXT NOT NULL REFERENCES document(id), entry_key TEXT NOT NULL, PRIMARY KEY(document_id,entry_key));
       CREATE TABLE IF NOT EXISTS bookmark(id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES document(id), position TEXT NOT NULL, created TEXT NOT NULL, excerpt TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS bookmarks_by_document ON bookmark(document_id);
       CREATE TABLE IF NOT EXISTS profile(id TEXT PRIMARY KEY, name TEXT NOT NULL, local INTEGER NOT NULL DEFAULT 0);
@@ -124,7 +125,8 @@ class Store {
     this.run('INSERT INTO document VALUES(?,?,?,?,?,?,?) ON CONFLICT(hash) DO UPDATE SET path=excluded.path,name=excluded.name,opened=excluded.opened',
       id,digest,kind,name,file,JSON.stringify(position),Date.now())
     const pdfSizes=kind==='pdf' ? this.all('SELECT page,width,height FROM pdf_page_size_v1 WHERE document_id=? ORDER BY page',id) : undefined
-    return {id,name,kind,position,data:new Uint8Array(data),threads:this.threads(id,true),pdfSizes,bookmarks:this.bookmarks(id)}
+    const outlineMarks=this.all('SELECT entry_key FROM outline_mark WHERE document_id=?',id).map(row=>row.entry_key)
+    return {id,name,kind,position,data:new Uint8Array(data),threads:this.threads(id,true),pdfSizes,bookmarks:this.bookmarks(id),outlineMarks}
   }
   savePdfSizes(id,sizes) {
     check(this.doc(id).kind==='pdf' && Array.isArray(sizes) && sizes.length<=64)
@@ -162,6 +164,13 @@ class Store {
     this.doc(id)
     this.checkPosition(p)
     this.run('UPDATE document SET position=? WHERE id=?',JSON.stringify(p),id)
+  }
+  setOutlineMark(id,key,marked) {
+    const doc=this.doc(id)
+    const pattern=doc.kind==='pdf' ? /^pdf:[0-9]+(?:\.[0-9]+)*$/ : /^md:[0-9]+$/
+    check(string(key,1024) && pattern.test(key) && typeof marked==='boolean')
+    if(marked) this.run('INSERT OR IGNORE INTO outline_mark(document_id,entry_key) VALUES(?,?)',id,key)
+    else this.run('DELETE FROM outline_mark WHERE document_id=? AND entry_key=?',id,key)
   }
   bookmarks(id) {
     return this.all('SELECT id,position,created,excerpt FROM bookmark WHERE document_id=? ORDER BY rowid DESC',id)

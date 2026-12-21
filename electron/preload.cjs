@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('margin',{
   openMarkdownFile:path=>invoke('open-markdown-file',path),
   openMarkdownLink:href=>invoke('open-markdown-link',href),
   searchMarkdown:query=>invoke('search-markdown',query),
+  setOutlineMark:(id,key,marked)=>invoke('set-outline-mark',id,key,marked),
   addBookmark:(id,position,excerpt)=>invoke('add-bookmark',id,position,excerpt),
   deleteBookmark:(id,bookmark)=>invoke('delete-bookmark',id,bookmark),
   editMessage:(id,thread,message,body)=>invoke('edit-message',id,thread,message,body),

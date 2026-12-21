@@ -12,7 +12,7 @@ export type DirectoryEntry={name:string;path:string;kind:'directory'|'file'}
 export type ReadingPosition={page:number;scroll:number;zoom:number;offset?:number}
 export type Bookmark={id:string;position:ReadingPosition;created:string;excerpt:string}
 export type WorkspaceMatch={path:string;excerpt:string}
-export type Book = {id:string; name:string; kind:'pdf'|'md'; position:ReadingPosition; bookmarks:Bookmark[]; data:Uint8Array; threads:Thread[]; pdfSizes?:PdfPageMeasurement[]; workspacePath?:string}
+export type Book = {id:string; name:string; kind:'pdf'|'md'; position:ReadingPosition; bookmarks:Bookmark[]; outlineMarks:string[]; data:Uint8Array; threads:Thread[]; pdfSizes?:PdfPageMeasurement[]; workspacePath?:string}
 export type Draft = {token:string; name:string}
 export type StudyRun={text:string;bold?:boolean;italic?:boolean;ref?:string}
 export type StudyBlock={kind:'p'|'h1'|'h2'|'ul'|'ol';lines:StudyRun[][]}
@@ -29,6 +29,7 @@ export interface MarginApi {
   openMarkdownFile(path:string):Promise<Book>
   openMarkdownLink(href:string):Promise<{book:Book|null;fragment?:string}>
   searchMarkdown(query:string):Promise<{files:WorkspaceMatch[];limited:boolean}>
+  setOutlineMark(id:string,key:string,marked:boolean):Promise<void>
   addBookmark(id:string,position:ReadingPosition,excerpt:string):Promise<Bookmark>
   deleteBookmark(id:string,bookmark:string):Promise<void>
   editMessage(id:string,thread:string,message:string,body:string):Promise<Thread>

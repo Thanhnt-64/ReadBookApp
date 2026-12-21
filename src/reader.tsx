@@ -9,7 +9,7 @@ import {drawPage,makeTextLayer,pdfAnchor,pdfRangeAt,pdfText,showInk} from './pdf
 import {interval,mdAnchor,rangeAt,uniqueMatches} from './text'
 import type {Anchor,Rect,Thread} from './types'
 
-export type Heading = {title:string; depth:number; target:number}
+export type Heading = {key:string; title:string; depth:number; target?:number}
 export type Capture = (anchor:Anchor, rect:DOMRect)=>void
 type Common = {threads:Thread[]; capture:Capture; activate:(thread:Thread)=>void}
 export function messageOf(error:unknown) {
@@ -51,7 +51,7 @@ export function MdReader({source,zoom,threads,capture,activate,headings,navigate
     headings(elements.map((heading,index)=>{
       heading.id='heading-'+index
       heading.dataset.markdownSlug=slugger.slug((heading.textContent ?? '').normalize('NFC'))
-      return {title:heading.textContent ?? '',depth:Number(heading.tagName[1])-1,target:index}
+      return {key:'md:'+index,title:heading.textContent ?? '',depth:Number(heading.tagName[1])-1,target:index}
     }))
   },[source,headings])
   useLayoutEffect(()=>{
@@ -251,19 +251,22 @@ export async function findPdfAnchor(pdf:PDFDocumentProxy,anchor:Anchor) {
 export async function outline(pdf:PDFDocumentProxy) {
   const entries:Heading[]=[]
   type Item=NonNullable<Awaited<ReturnType<PDFDocumentProxy['getOutline']>>>[number]
-  async function add(items:Item[],depth:number) {
-    for(const item of items) {
+  async function add(items:Item[],depth:number,parentPath:string) {
+    for(const [index,item] of items.entries()) {
+      const itemPath=parentPath ? parentPath+'.'+index : String(index)
+      let target:number|undefined
       try {
         const dest=typeof item.dest==='string' ? await pdf.getDestination(item.dest) : item.dest
         if (dest?.length) {
           const ref=dest[0]
-          const target=typeof ref==='number' ? ref+1 : (await pdf.getPageIndex(ref))+1
-          entries.push({title:item.title,depth,target})
+          const page=typeof ref==='number' ? ref+1 : (await pdf.getPageIndex(ref))+1
+          if(page>=1 && page<=pdf.numPages) target=page
         }
       } catch { /* An invalid bookmark should not hide its children. */ }
-      if(item.items?.length) await add(item.items,depth+1)
+      if(target!==undefined || item.items?.length) entries.push({key:'pdf:'+itemPath,title:item.title,depth,target})
+      if(item.items?.length) await add(item.items,depth+1,itemPath)
     }
   }
-  await add(await pdf.getOutline() ?? [],0)
+  await add(await pdf.getOutline() ?? [],0,'')
   return entries
 }
