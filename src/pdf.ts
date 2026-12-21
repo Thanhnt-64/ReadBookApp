@@ -12,13 +12,18 @@ export const openPdf = (data: Uint8Array) => getDocument({
   cMapPacked: true
 })
 
-export function drawPage(page: PDFPageProxy, canvas: HTMLCanvasElement, zoom: number) {
+export function drawPage(page: PDFPageProxy, canvas: HTMLCanvasElement, zoom: number, density = window.devicePixelRatio || 1) {
   const viewport = page.getViewport({scale: zoom})
-  const ratio = Math.min(window.devicePixelRatio || 1, 2)
-  canvas.width = Math.ceil(viewport.width * ratio)
-  canvas.height = Math.ceil(viewport.height * ratio)
-  canvas.style.width = viewport.width + 'px'
-  canvas.style.height = viewport.height + 'px'
+  const maxPixels = 12_000_000
+  const maxSide = 8192
+  const ratio = Math.min(density, Math.sqrt(maxPixels / viewport.width / viewport.height),
+    maxSide / Math.max(viewport.width, viewport.height))
+  canvas.width = Math.max(1, Math.ceil(viewport.width * ratio))
+  canvas.height = Math.max(1, Math.ceil(viewport.height * ratio))
+  // Match the canvas display size to its backing pixels. Fractional zooms
+  // otherwise scale the bitmap a second time when the browser paints it.
+  canvas.style.width = canvas.width / ratio + 'px'
+  canvas.style.height = canvas.height / ratio + 'px'
   const context = canvas.getContext('2d', {willReadFrequently: true})!
   const task = page.render({canvasContext: context, viewport, transform: [ratio,0,0,ratio,0,0]})
   return { viewport, ratio, context, task }

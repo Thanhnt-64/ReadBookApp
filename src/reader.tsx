@@ -122,9 +122,26 @@ export function PdfDocument({pdf,layout,scroll,viewportHeight,zoom,onMeasure,thr
   </div>
 }
 
+function usePixelDensity() {
+  const [density,setDensity]=useState(()=>window.devicePixelRatio || 1)
+  useEffect(()=>{
+    const resolution=window.matchMedia(`(resolution: ${density}dppx)`)
+    const update=()=>setDensity(window.devicePixelRatio || 1)
+    resolution.addEventListener('change',update)
+    window.addEventListener('resize',update)
+    update()
+    return ()=>{
+      resolution.removeEventListener('change',update)
+      window.removeEventListener('resize',update)
+    }
+  },[density])
+  return density
+}
+
 function PdfReader({pdf,number,zoom,onMeasure,threads,capture,activate}:{pdf:PDFDocumentProxy;number:number;zoom:number;onMeasure:(size:PdfPageMeasurement)=>void}&Common) {
   const root=useRef<HTMLDivElement>(null)
   const canvas=useRef<HTMLCanvasElement>(null)
+  const density=usePixelDensity()
   const layer=useRef<HTMLDivElement>(null)
   const drawing=useRef<ReturnType<typeof drawPage>|null>(null)
   const original=useRef<ImageData|null>(null)
@@ -151,7 +168,7 @@ function PdfReader({pdf,number,zoom,onMeasure,threads,capture,activate}:{pdf:PDF
       try {
         const next=await pdf.getPage(number)
         if (disposed) return
-        paint=drawPage(next,target,zoom)
+        paint=drawPage(next,target,zoom,density)
         root.current!.style.width=paint.viewport.width+'px'
         root.current!.style.height=paint.viewport.height+'px'
         text=makeTextLayer(next,layerRoot,paint.viewport)
@@ -164,7 +181,7 @@ function PdfReader({pdf,number,zoom,onMeasure,threads,capture,activate}:{pdf:PDF
       } catch (cause) {if(!disposed) setError(messageOf(cause))}
     })()
     return ()=>{disposed=true;paint?.task.cancel();text?.cancel();drawing.current=null;original.current=null}
-  },[pdf,number,zoom])
+  },[pdf,number,zoom,density])
   useLayoutEffect(()=>{
     if (!page || !drawing.current || !original.current) return
     drawing.current.context.putImageData(original.current,0,0)
@@ -192,15 +209,16 @@ function PdfReader({pdf,number,zoom,onMeasure,threads,capture,activate}:{pdf:PDF
 }
 
 export function Thumbnail({pdf,number}:{pdf:PDFDocumentProxy;number:number}) {
+  const density=usePixelDensity()
   const ref=useRef<HTMLCanvasElement>(null)
   useEffect(()=>{
     let disposed=false
     let draw:ReturnType<typeof drawPage>|undefined
     void pdf.getPage(number).then(page=>{
-      if (!disposed) {draw=drawPage(page,ref.current!,112/page.getViewport({scale:1}).width);return draw.task.promise}
+      if (!disposed) {draw=drawPage(page,ref.current!,112/page.getViewport({scale:1}).width,density);return draw.task.promise}
     }).catch(()=>{})
     return ()=>{disposed=true;draw?.task.cancel()}
-  },[pdf,number])
+  },[pdf,number,density])
   return <canvas ref={ref} aria-hidden="true"/>
 }
 
