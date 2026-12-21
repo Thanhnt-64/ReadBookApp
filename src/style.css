@@ -10,7 +10,7 @@
   font-style: italic;
   font-weight: 100 900;
 }
-:root{font-family:"Segoe UI",system-ui,sans-serif;color:#24291f;background:#f7f4ea;font-synthesis:none;--paper:#fffdf6;--line:#e3e2d5;--muted:#646b5d;--green:#2c6046;--soft:#e6eee3;--amber:#9d5905;--ink-green:#226544}
+:root{font-family:"Segoe UI",system-ui,sans-serif;color:#24291f;background:#f7f4ea;font-synthesis:none;--paper:#fffdf6;--line:#e3e2d5;--muted:#646b5d;--green:#2c6046;--soft:#e6eee3;--amber:#aa6500;--ink-green:#226544}
 *{box-sizing:border-box}
 body{margin:0;overflow:hidden}
 button,textarea{font:inherit}
@@ -167,7 +167,7 @@ button.primary:hover:not(:disabled){background:#214c37}
   --muted:#aab8ad;
   --green:#a3d6b4;
   --soft:#2d4136;
-  --amber:#f6c779;
+  --amber:#ffbd2e;
   --ink-green:#93d3a6;
 }
 [data-theme="dark"] :is(.top,.reader-tools,.thread-panel,.navigation){background:#202722}

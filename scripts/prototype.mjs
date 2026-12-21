@@ -18,7 +18,7 @@ try {
       const count={amber:0,green:0,black:0,amberRows:new Set(),errors:0}
       for(let i=0;i<data.length;i+=4) {
         const [r,g,b]=data.subarray(i,i+3)
-        if(r===157&&g===89&&b===5) {count.amber++;count.amberRows.add(Math.floor(i/4/canvas.width))}
+        if(r===170&&g===101&&b===0) {count.amber++;count.amberRows.add(Math.floor(i/4/canvas.width))}
         if(r===34&&g===101&&b===68) count.green++
         if(r===0&&g===0&&b===0) count.black++
       }

@@ -1,4 +1,4 @@
-export const palette = [[157, 89, 5], [34, 101, 68]]
+export const palette = [[170, 101, 0], [34, 101, 68]]
 
 // Tint neutral, dark source pixels in the selected glyph cells. Preserve coverage
 // at antialiased edges and leave paper and colored artwork intact.
