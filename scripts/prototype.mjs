@@ -15,22 +15,22 @@ try {
       const canvas = document.querySelector('canvas')
       const ctx = canvas.getContext('2d')
       const {data} = ctx.getImageData(0,0,canvas.width,canvas.height)
-      const count={amber:0,green:0,black:0,amberRows:new Set(),errors:0}
+      const count={amber:0,green:0,black:0,greenRows:new Set(),errors:0}
       for(let i=0;i<data.length;i+=4) {
         const [r,g,b]=data.subarray(i,i+3)
-        if(r===170&&g===101&&b===0) {count.amber++;count.amberRows.add(Math.floor(i/4/canvas.width))}
-        if(r===34&&g===101&&b===68) count.green++
+        if(r===170&&g===101&&b===0) count.amber++
+        if(r===8&&g===92&&b===12) {count.green++;count.greenRows.add(Math.floor(i/4/canvas.width))}
         if(r===0&&g===0&&b===0) count.black++
       }
       const cssWidth=Number.parseFloat(canvas.style.width)
       const cssHeight=Number.parseFloat(canvas.style.height)
       const nativePixels=Math.abs(cssWidth*devicePixelRatio-canvas.width)<0.01 &&
         Math.abs(cssHeight*devicePixelRatio-canvas.height)<0.01
-      return {...count,nativePixels,amberRows:[...count.amberRows].sort((a,b)=>a-b)}
+      return {...count,nativePixels,greenRows:[...count.greenRows].sort((a,b)=>a-b)}
     })
     assert(stats.nativePixels,'Expected one canvas pixel per screen pixel on the sample PDF')
     assert(stats.amber>100 && stats.green>100 && stats.black>100)
-    assert(stats.amberRows.some((row,i)=>i && row-stats.amberRows[i-1]>4))
+    assert(stats.greenRows.some((row,i)=>i && row-stats.greenRows[i-1]>4))
     if(evidence) await page.locator('#page').screenshot({path:path.join(evidence,'prototype-'+String(zoom)+'.png')})
     console.log(zoom,stats.amber,stats.green,stats.black)
   }

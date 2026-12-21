@@ -97,8 +97,8 @@ async function assertInk() {
     const counts=[0,0,0]
     for(let i=0;i<data.length;i+=4) {
       const r=data[i],g=data[i+1],b=data[i+2]
-      if(r===170&&g===101&&b===0)counts[0]++
-      if(r===34&&g===101&&b===68)counts[1]++
+      if(r===8&&g===92&&b===12)counts[0]++
+      if(r===170&&g===101&&b===0)counts[1]++
       if(!r&&!g&&!b)counts[2]++
     }
     return counts
@@ -321,9 +321,9 @@ try {
     const highlight=getComputedStyle(paragraph,'::highlight(margin-0)')
     return {ink:highlight.color,background:highlight.backgroundColor}
   })
-  assert.deepEqual(await markdownInk(),{ink:'rgb(170, 101, 0)',background:'rgba(0, 0, 0, 0)'})
+  assert.deepEqual(await markdownInk(),{ink:'rgb(8, 92, 12)',background:'rgba(0, 0, 0, 0)'})
   await page.getByRole('button',{name:'Chuyển sang giao diện tối'}).click()
-  assert.deepEqual(await markdownInk(),{ink:'rgb(255, 189, 46)',background:'rgba(0, 0, 0, 0)'})
+  assert.deepEqual(await markdownInk(),{ink:'rgb(120, 216, 122)',background:'rgba(0, 0, 0, 0)'})
   await page.getByRole('button',{name:'Chuyển sang giao diện sáng'}).click()
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(900,750))
   assert.equal(await page.evaluate(()=>CSS.highlights.get('margin-0').size),1)

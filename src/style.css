@@ -10,7 +10,7 @@
   font-style: italic;
   font-weight: 100 900;
 }
-:root{font-family:"Segoe UI",system-ui,sans-serif;color:#24291f;background:#f7f4ea;font-synthesis:none;--paper:#fffdf6;--line:#e3e2d5;--muted:#646b5d;--green:#2c6046;--soft:#e6eee3;--amber:#aa6500;--ink-green:#226544}
+:root{font-family:"Segoe UI",system-ui,sans-serif;color:#24291f;background:#f7f4ea;font-synthesis:none;--paper:#fffdf6;--line:#e3e2d5;--muted:#646b5d;--green:#2c6046;--soft:#e6eee3;--amber:#aa6500;--ink-green:#085c0c}
 *{box-sizing:border-box}
 body{margin:0;overflow:hidden}
 button,textarea{font:inherit}
@@ -89,8 +89,8 @@ button.primary:hover:not(:disabled){background:#214c37}
 .markdown :is(td,th){border:1px solid var(--line);padding:4px 9px}
 .markdown blockquote{margin-left:0;border-left:3px solid #b8ccba;padding-left:13px}
 .md-link{text-decoration:underline;text-decoration-color:#8c9e8d;text-underline-offset:3px}
-::highlight(margin-0){color:var(--amber)}
-::highlight(margin-1){color:var(--ink-green)}
+::highlight(margin-0){color:var(--ink-green)}
+::highlight(margin-1){color:var(--amber)}
 .welcome{margin:10vh auto 0;max-width:510px;text-align:center;padding:20px}
 .welcome-icon{height:69px;width:69px;margin:0 auto 21px;border-radius:20px}
 .welcome h1{font:600 clamp(28px,4vw,48px)/1.15 Georgia,serif;letter-spacing:-.03em}
@@ -168,7 +168,7 @@ button.primary:hover:not(:disabled){background:#214c37}
   --green:#a3d6b4;
   --soft:#2d4136;
   --amber:#ffbd2e;
-  --ink-green:#93d3a6;
+  --ink-green:#78d87a;
 }
 [data-theme="dark"] :is(.top,.reader-tools,.thread-panel,.navigation){background:#202722}
 [data-theme="dark"] .reading-area{background:#171d19}
