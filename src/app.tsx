@@ -10,6 +10,7 @@ import type {Anchor,Book,Bookmark,Draft,PdfPageMeasurement,PdfPageSize,ReadingPo
 import {MarkdownTree} from './markdown-tree'
 import {findText,ReaderSearch,type SearchHit} from './reader-search'
 import {StudyNotebookPane} from './study-notebook'
+import {ResizablePane} from './resizable-pane'
 import './style.css'
 
 type ReadingMode=Book['kind']
@@ -792,6 +793,7 @@ function App() {
       thread.anchor.quote.toLocaleLowerCase().includes(query) ? [{thread,message:thread.messages[0]}] : []
   })
   const panel=!!(active||draft)
+  const defaultNoteWidth=windowSize.width<=900 ? 245 : windowSize.width<=1100 ? 285 : 320
   const thumbnails=pdf?Array.from({length:Math.min(pdf.numPages,page+2)-Math.max(1,page-2)+1},(_,i)=>Math.max(1,page-2)+i):[]
   const unlinked=threads.filter(t=>t.anchor.detached)
   const menuWidth=translation?Math.min(370,windowSize.width-24):218
@@ -886,119 +888,125 @@ function App() {
           {shelf&&<div className="shelf">{modeRecentFiles.length?modeRecentFiles.map(item=><button key={item.id} disabled={busy||saving} title={item.name} onClick={()=>void open(item.id)}>{item.name}</button>):<p className="quiet">Chưa có tệp gần đây.</p>}</div>}
         </div>
       </aside>}
-      <main className="main">
-        <div className="reader-tools">
-          <div className="reader-label">{!nav&&!study&&<button className="icon" title="Hiện điều hướng" onClick={()=>setNav(true)}><PanelLeft size={18}/></button>}
-            {(book||history.length>0)&&<button className="icon" title="Quay lại" disabled={!history.length||busy||saving} onClick={()=>void goBack()}><ChevronLeft size={18}/></button>}
-            <span>{book ? (pdf?'Tài liệu PDF':'Tài liệu Markdown') : 'Thư viện cá nhân'}</span>
-          </div>
-          {book&&<div className="pdf-tools">
-            {pdf&&<><button className="icon" title="Trang trước" disabled={page<=1} onClick={()=>changePage(page-1)}><ChevronLeft size={19}/></button>
-            <button className="page-number" title="Đến trang (Ctrl+G)" onClick={()=>{setFindOpen(false);setFindRequest(null);setGotoValue(String(page));setGotoOpen(open=>!open)}}>{page} <em>/ {pdf.numPages}</em></button>
-            <button className="icon" title="Trang sau" disabled={page>=pdf.numPages} onClick={()=>changePage(page+1)}><ChevronRight size={19}/></button>
-            <span className="divider"/></>}
-            <button className="icon" title="Thu nhỏ" disabled={zoom<=.5} onClick={()=>changeZoom(zoom-.15)}><Minus size={17}/></button>
-            <button className="zoom" title="Về 100%" onClick={()=>changeZoom(1)}>{Math.round(zoom*100)}%</button>
-            <button className="icon" title="Phóng to" disabled={zoom>=2.5} onClick={()=>changeZoom(zoom+.15)}><Plus size={17}/></button>
-          </div>}
-          {(book||(mode==='md'&&folder))&&<div className="reader-actions">
-            {pdf&&<button className="icon" title="Học tập" aria-label="Học tập" aria-pressed={study} disabled={busy||saving} onClick={()=>setStudy(value=>!value)}><Columns2 size={18}/></button>}
-            <button className="icon" title="Tìm trong tài liệu (Ctrl+F)" onClick={()=>{setGotoOpen(false);setFindOpen(!findOpen);setFindRequest(null)}}><Search size={17}/></button>
-            {book&&<><button className="icon" title="Đánh dấu vị trí" disabled={busy||saving} onClick={()=>void addBookmark()}><BookmarkPlus size={17}/></button>
-            <div className="bookmark-menu">
-              <button className="icon" title="Danh sách đánh dấu" aria-expanded={bookmarksOpen} onClick={()=>setBookmarksOpen(open=>!open)}><BookmarkIcon size={17}/></button>
-              {bookmarksOpen&&<section className="bookmark-list" aria-label="Vị trí đã đánh dấu">
-                <h3>Vị trí đã đánh dấu</h3>
-                {!bookmarks.length&&<p className="quiet">Chưa đánh dấu vị trí nào.</p>}
-                {bookmarks.map(mark=><div key={mark.id}>
-                  <button type="button" className="note-index-item" onClick={()=>showBookmark(mark)}>
-                    <strong>{book.kind==='pdf'?'Trang '+mark.position.page:book.name}</strong>
-                    <small>{mark.excerpt || date(mark.created)}</small>
-                  </button>
-                  <button type="button" className="icon" title="Xóa đánh dấu" onClick={()=>void removeBookmark(mark)}><Trash2 size={15}/></button>
-                </div>)}
-              </section>}
-            </div></>}
-          </div>}
-        </div>
-        {gotoOpen&&pdf&&<form className="reader-search-bar page-jump" onSubmit={submitPage}>
-          <label htmlFor="page-jump">Đến trang</label>
-          <input id="page-jump" type="number" min={1} max={pdf.numPages} value={gotoValue} autoFocus
-            onFocus={event=>event.target.select()} onChange={event=>setGotoValue(event.target.value)}/>
-          <button className="primary action" type="submit">Đi</button>
-          <button className="icon" title="Đóng nhảy trang" type="button" onClick={()=>setGotoOpen(false)}><X size={18}/></button>
-        </form>}
-        {findOpen&&(book||(mode==='md'&&folder))&&<ReaderSearch pdf={pdf} markdown={area.current?.querySelector('.markdown')??null}
-          folder={mode==='md'&&!!folder} onHit={jumpToSearch} onFile={openSearchFile}
-          onQuery={()=>setFindRequest(null)} onClose={()=>{setFindOpen(false);setFindRequest(null)}}/>}
-        <div className="reading-area" ref={area} onScroll={()=>{
-          const view=area.current!
-          const adjusted=adjustedScroll.current
-          adjustedScroll.current=null
-          if(adjusted?.top===view.scrollTop && adjusted.left===view.scrollLeft) return
-          clearSelection()
-          if(!pdf) {persist();return}
-          readPdfPosition(view)
-        }}>
-          {pdf&&layout&&<PdfDocument key={book!.id} pdf={pdf} layout={layout} scroll={pdfScroll} viewportHeight={viewportHeight} zoom={zoom} onMeasure={onMeasure} threads={threads} capture={capture} activate={activate}/>}
-          {book?.kind==='md'&&<MdReader key={book.id} source={source} zoom={zoom} threads={threads} capture={capture} activate={activate} headings={setHeadings} navigate={href=>void followMarkdownLink(href)}/>}
-          {!book&&<section className="welcome">
-            <div className="welcome-icon"><BookOpen size={34} strokeWidth={1.45}/></div>
-            <h1>Không gian đọc của bạn</h1>
-            <p>{mode==='md'?'Mở thư mục hoặc tệp Markdown để bắt đầu đọc.':'Mở một tài liệu PDF để bắt đầu đọc, dịch và ghi chú.'}</p>
-            <button className="primary action" onClick={()=>void (mode==='md' ? chooseFolder() : open())} disabled={busy||saving}>
-              <FolderOpen size={18}/>{busy?'Đang mở…':mode==='md'?'Chọn thư mục Markdown':'Mở tài liệu'}
-            </button>
-            {!!modeRecentFiles.length&&<div className="recent-welcome"><h2>Tệp gần đây</h2>{modeRecentFiles.slice(0,4).map(item=><button key={item.id} disabled={busy} onClick={()=>void open(item.id)}><FileText size={17}/><span>{item.name}</span><ChevronRight size={16}/></button>)}</div>}
-          </section>}
-        </div>
-        {notice&&<div className="toast" role="status"><span>{notice}</span><button className="icon" title="Đóng thông báo" onClick={()=>setNotice('')}><X size={16}/></button></div>}
-        {relocating&&<div className="toast relocation" role="status">Chọn đoạn mới rồi bấm Gắn vị trí.<button className="action" onClick={()=>setRelocating(null)}>Hủy</button></div>}
-      </main>
-      {study&&pdf&&book&&<StudyNotebookPane key={book.id} id={book.id} page={page} pageCount={pdf.numPages} jump={changePage}/>}
-      {panel&&!study&&<aside className="thread-panel">
-        <div className="thread-title"><div><MessageCircle size={18}/><h2>Ghi chú</h2></div><button className="icon" title="Đóng ghi chú" disabled={saving} onClick={closeNotes}><X size={19}/></button></div>
-        {active?.anchor.detached&&<div className="detached-notice"><p>Luồng này chưa có vị trí trong tài liệu.</p><button className="action" onClick={()=>setRelocating(active)}>Chọn lại vị trí</button></div>}
-        <div className="messages">
-          {!active&&<p className="quiet">Viết ghi chú đầu tiên cho đoạn đã chọn.</p>}
-          {active?.messages.map(message=>{
-            const parent=active.messages.find(m=>m.id===message.parentMessageId)
-            return <div className={'message'+(noteMessage===message.id?' found-message':'')} id={'note-message-'+message.id} key={message.id}>
-              <div className="avatar" aria-hidden="true">{message.author.slice(0,1).toUpperCase()}</div>
-              <div className="message-body">
-                <div className="message-meta"><strong>{message.author}</strong><time dateTime={message.created}>{date(message.created)}</time>{message.edited&&<small>Đã sửa</small>}</div>
-                <div className="bubble">
-                  {parent&&<div className="reply-context">Trả lời {parent.author}<small>{parent.body || 'Ảnh đính kèm'}</small></div>}
-                  {edit?.message===message.id
-                    ? <form className="edit-note" onSubmit={saveEdit}>
-                        <textarea aria-label="Sửa nội dung ghi chú" value={edit.body} maxLength={20000} autoFocus
-                          onChange={event=>setEdit({message:message.id,body:event.target.value})}/>
-                        <button type="submit" className="primary action" disabled={saving||(!edit.body.trim()&&!message.attachments.length)}>Lưu</button>
-                        <button type="button" className="action" disabled={saving} onClick={()=>setEdit(null)}>Hủy</button>
-                      </form>
-                    : message.body&&<div>{message.body}</div>}
-                  {message.attachments.map(a=><img key={a.id} src={a.url} alt={a.name}/>)}
-                </div>
-                <div className="message-actions">
-                  <button className="reply" disabled={saving} onClick={()=>{setReply(message.id);editor.current?.focus()}}>Trả lời</button>
-                  <button className="reply" disabled={busy||saving} onClick={()=>setEdit({message:message.id,body:message.body})}>Sửa</button>
-                  <button className="reply delete-message" disabled={busy||saving} onClick={()=>void deleteMessage(message.id)}><Trash2 size={12}/>Xóa</button>
-                </div>
-              </div>
+      <div className={panel&&!study?'reader-split with-notes':'reader-split'}>
+        <main className="main">
+          <div className="reader-tools">
+            <div className="reader-label">{!nav&&!study&&<button className="icon" title="Hiện điều hướng" onClick={()=>setNav(true)}><PanelLeft size={18}/></button>}
+              {(book||history.length>0)&&<button className="icon" title="Quay lại" disabled={!history.length||busy||saving} onClick={()=>void goBack()}><ChevronLeft size={18}/></button>}
+              <span>{book ? (pdf?'Tài liệu PDF':'Tài liệu Markdown') : 'Thư viện cá nhân'}</span>
             </div>
-          })}
-          <div ref={notesEnd}/>
-        </div>
-        <form className="compose" onSubmit={e=>{e.preventDefault();void save()}}>
-          {reply&&<div className="compose-context">Trả lời {active?.messages.find(m=>m.id===reply)?.author}<button type="button" className="icon" title="Hủy trả lời" onClick={()=>setReply(undefined)}><X size={14}/></button></div>}
-          <textarea ref={editor} value={body} maxLength={20000} placeholder={reply?'Viết câu trả lời…':'Viết ghi chú…'} aria-label="Nội dung ghi chú" onChange={e=>setBody(e.target.value)} disabled={saving}/>
-          {image&&<div className="compose-context"><span>{image.name}</span><button type="button" className="icon" title="Bỏ ảnh" onClick={()=>setImage(null)}><X size={14}/></button></div>}
-          <div className="compose-actions">
-            <button type="button" className="icon" title="Đính kèm ảnh" disabled={saving} onClick={()=>void api().image().then(result=>{if(result)setImage(result)}).catch(e=>setNotice(messageOf(e)))}><ImagePlus size={18}/></button>
-            <button className="primary action" disabled={saving||(!body.trim()&&!image)} type="submit"><Send size={15}/>{saving?'Đang lưu…':'Gửi'}</button>
+            {book&&<div className="pdf-tools">
+              {pdf&&<><button className="icon" title="Trang trước" disabled={page<=1} onClick={()=>changePage(page-1)}><ChevronLeft size={19}/></button>
+              <button className="page-number" title="Đến trang (Ctrl+G)" onClick={()=>{setFindOpen(false);setFindRequest(null);setGotoValue(String(page));setGotoOpen(open=>!open)}}>{page} <em>/ {pdf.numPages}</em></button>
+              <button className="icon" title="Trang sau" disabled={page>=pdf.numPages} onClick={()=>changePage(page+1)}><ChevronRight size={19}/></button>
+              <span className="divider"/></>}
+              <button className="icon" title="Thu nhỏ" disabled={zoom<=.5} onClick={()=>changeZoom(zoom-.15)}><Minus size={17}/></button>
+              <button className="zoom" title="Về 100%" onClick={()=>changeZoom(1)}>{Math.round(zoom*100)}%</button>
+              <button className="icon" title="Phóng to" disabled={zoom>=2.5} onClick={()=>changeZoom(zoom+.15)}><Plus size={17}/></button>
+            </div>}
+            {(book||(mode==='md'&&folder))&&<div className="reader-actions">
+              {pdf&&<button className="icon" title="Học tập" aria-label="Học tập" aria-pressed={study} disabled={busy||saving} onClick={()=>setStudy(value=>!value)}><Columns2 size={18}/></button>}
+              <button className="icon" title="Tìm trong tài liệu (Ctrl+F)" onClick={()=>{setGotoOpen(false);setFindOpen(!findOpen);setFindRequest(null)}}><Search size={17}/></button>
+              {book&&<><button className="icon" title="Đánh dấu vị trí" disabled={busy||saving} onClick={()=>void addBookmark()}><BookmarkPlus size={17}/></button>
+              <div className="bookmark-menu">
+                <button className="icon" title="Danh sách đánh dấu" aria-expanded={bookmarksOpen} onClick={()=>setBookmarksOpen(open=>!open)}><BookmarkIcon size={17}/></button>
+                {bookmarksOpen&&<section className="bookmark-list" aria-label="Vị trí đã đánh dấu">
+                  <h3>Vị trí đã đánh dấu</h3>
+                  {!bookmarks.length&&<p className="quiet">Chưa đánh dấu vị trí nào.</p>}
+                  {bookmarks.map(mark=><div key={mark.id}>
+                    <button type="button" className="note-index-item" onClick={()=>showBookmark(mark)}>
+                      <strong>{book.kind==='pdf'?'Trang '+mark.position.page:book.name}</strong>
+                      <small>{mark.excerpt || date(mark.created)}</small>
+                    </button>
+                    <button type="button" className="icon" title="Xóa đánh dấu" onClick={()=>void removeBookmark(mark)}><Trash2 size={15}/></button>
+                  </div>)}
+                </section>}
+              </div></>}
+            </div>}
           </div>
-        </form>
-      </aside>}
+          {gotoOpen&&pdf&&<form className="reader-search-bar page-jump" onSubmit={submitPage}>
+            <label htmlFor="page-jump">Đến trang</label>
+            <input id="page-jump" type="number" min={1} max={pdf.numPages} value={gotoValue} autoFocus
+              onFocus={event=>event.target.select()} onChange={event=>setGotoValue(event.target.value)}/>
+            <button className="primary action" type="submit">Đi</button>
+            <button className="icon" title="Đóng nhảy trang" type="button" onClick={()=>setGotoOpen(false)}><X size={18}/></button>
+          </form>}
+          {findOpen&&(book||(mode==='md'&&folder))&&<ReaderSearch pdf={pdf} markdown={area.current?.querySelector('.markdown')??null}
+            folder={mode==='md'&&!!folder} onHit={jumpToSearch} onFile={openSearchFile}
+            onQuery={()=>setFindRequest(null)} onClose={()=>{setFindOpen(false);setFindRequest(null)}}/>}
+          <div className="reading-area" ref={area} onScroll={()=>{
+            const view=area.current!
+            const adjusted=adjustedScroll.current
+            adjustedScroll.current=null
+            if(adjusted?.top===view.scrollTop && adjusted.left===view.scrollLeft) return
+            clearSelection()
+            if(!pdf) {persist();return}
+            readPdfPosition(view)
+          }}>
+            {pdf&&layout&&<PdfDocument key={book!.id} pdf={pdf} layout={layout} scroll={pdfScroll} viewportHeight={viewportHeight} zoom={zoom} onMeasure={onMeasure} threads={threads} capture={capture} activate={activate}/>}
+            {book?.kind==='md'&&<MdReader key={book.id} source={source} zoom={zoom} threads={threads} capture={capture} activate={activate} headings={setHeadings} navigate={href=>void followMarkdownLink(href)}/>}
+            {!book&&<section className="welcome">
+              <div className="welcome-icon"><BookOpen size={34} strokeWidth={1.45}/></div>
+              <h1>Không gian đọc của bạn</h1>
+              <p>{mode==='md'?'Mở thư mục hoặc tệp Markdown để bắt đầu đọc.':'Mở một tài liệu PDF để bắt đầu đọc, dịch và ghi chú.'}</p>
+              <button className="primary action" onClick={()=>void (mode==='md' ? chooseFolder() : open())} disabled={busy||saving}>
+                <FolderOpen size={18}/>{busy?'Đang mở…':mode==='md'?'Chọn thư mục Markdown':'Mở tài liệu'}
+              </button>
+              {!!modeRecentFiles.length&&<div className="recent-welcome"><h2>Tệp gần đây</h2>{modeRecentFiles.slice(0,4).map(item=><button key={item.id} disabled={busy} onClick={()=>void open(item.id)}><FileText size={17}/><span>{item.name}</span><ChevronRight size={16}/></button>)}</div>}
+            </section>}
+          </div>
+          {notice&&<div className="toast" role="status"><span>{notice}</span><button className="icon" title="Đóng thông báo" onClick={()=>setNotice('')}><X size={16}/></button></div>}
+          {relocating&&<div className="toast relocation" role="status">Chọn đoạn mới rồi bấm Gắn vị trí.<button className="action" onClick={()=>setRelocating(null)}>Hủy</button></div>}
+        </main>
+        {study&&pdf&&book&&<ResizablePane key="notebook" name="notebook" label="Chỉnh chiều rộng vở học tập" minWidth={260}>
+          <StudyNotebookPane key={book.id} id={book.id} page={page} pageCount={pdf.numPages} jump={changePage}/>
+        </ResizablePane>}
+        {panel&&!study&&<ResizablePane key="notes" name="notes" label="Chỉnh chiều rộng ghi chú" minWidth={220} defaultWidth={defaultNoteWidth}>
+          <aside className="thread-panel">
+            <div className="thread-title"><div><MessageCircle size={18}/><h2>Ghi chú</h2></div><button className="icon" title="Đóng ghi chú" disabled={saving} onClick={closeNotes}><X size={19}/></button></div>
+            {active?.anchor.detached&&<div className="detached-notice"><p>Luồng này chưa có vị trí trong tài liệu.</p><button className="action" onClick={()=>setRelocating(active)}>Chọn lại vị trí</button></div>}
+            <div className="messages">
+              {!active&&<p className="quiet">Viết ghi chú đầu tiên cho đoạn đã chọn.</p>}
+              {active?.messages.map(message=>{
+                const parent=active.messages.find(m=>m.id===message.parentMessageId)
+                return <div className={'message'+(noteMessage===message.id?' found-message':'')} id={'note-message-'+message.id} key={message.id}>
+                  <div className="avatar" aria-hidden="true">{message.author.slice(0,1).toUpperCase()}</div>
+                  <div className="message-body">
+                    <div className="message-meta"><strong>{message.author}</strong><time dateTime={message.created}>{date(message.created)}</time>{message.edited&&<small>Đã sửa</small>}</div>
+                    <div className="bubble">
+                      {parent&&<div className="reply-context">Trả lời {parent.author}<small>{parent.body || 'Ảnh đính kèm'}</small></div>}
+                      {edit?.message===message.id
+                        ? <form className="edit-note" onSubmit={saveEdit}>
+                            <textarea aria-label="Sửa nội dung ghi chú" value={edit.body} maxLength={20000} autoFocus
+                              onChange={event=>setEdit({message:message.id,body:event.target.value})}/>
+                            <button type="submit" className="primary action" disabled={saving||(!edit.body.trim()&&!message.attachments.length)}>Lưu</button>
+                            <button type="button" className="action" disabled={saving} onClick={()=>setEdit(null)}>Hủy</button>
+                          </form>
+                        : message.body&&<div>{message.body}</div>}
+                      {message.attachments.map(a=><img key={a.id} src={a.url} alt={a.name}/>)}
+                    </div>
+                    <div className="message-actions">
+                      <button className="reply" disabled={saving} onClick={()=>{setReply(message.id);editor.current?.focus()}}>Trả lời</button>
+                      <button className="reply" disabled={busy||saving} onClick={()=>setEdit({message:message.id,body:message.body})}>Sửa</button>
+                      <button className="reply delete-message" disabled={busy||saving} onClick={()=>void deleteMessage(message.id)}><Trash2 size={12}/>Xóa</button>
+                    </div>
+                  </div>
+                </div>
+              })}
+              <div ref={notesEnd}/>
+            </div>
+            <form className="compose" onSubmit={e=>{e.preventDefault();void save()}}>
+              {reply&&<div className="compose-context">Trả lời {active?.messages.find(m=>m.id===reply)?.author}<button type="button" className="icon" title="Hủy trả lời" onClick={()=>setReply(undefined)}><X size={14}/></button></div>}
+              <textarea ref={editor} value={body} maxLength={20000} placeholder={reply?'Viết câu trả lời…':'Viết ghi chú…'} aria-label="Nội dung ghi chú" onChange={e=>setBody(e.target.value)} disabled={saving}/>
+              {image&&<div className="compose-context"><span>{image.name}</span><button type="button" className="icon" title="Bỏ ảnh" onClick={()=>setImage(null)}><X size={14}/></button></div>}
+              <div className="compose-actions">
+                <button type="button" className="icon" title="Đính kèm ảnh" disabled={saving} onClick={()=>void api().image().then(result=>{if(result)setImage(result)}).catch(e=>setNotice(messageOf(e)))}><ImagePlus size={18}/></button>
+                <button className="primary action" disabled={saving||(!body.trim()&&!image)} type="submit"><Send size={15}/>{saving?'Đang lưu…':'Gửi'}</button>
+              </div>
+            </form>
+          </aside>
+        </ResizablePane>}
+      </div>
     </div>
     {selection&&<div className="selection-popover" style={{left:menuLeft,top:menuTop,width:menuWidth}}>
       {!translation?<div className="selection-actions">

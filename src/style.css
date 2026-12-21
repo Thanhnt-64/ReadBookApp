@@ -33,6 +33,13 @@ h1,h2,h3,p{margin:0}
 .primary{color:#fff;background:var(--green);padding:0 13px}
 button.primary:hover:not(:disabled){background:#214c37}
 .workspace{flex:1;min-height:0;display:flex}
+.reader-split{display:flex;flex:1;min-width:0}
+.resizable-pane{position:relative;display:flex;flex:none;min-height:0}
+.pane-divider{position:absolute;z-index:7;inset:0 auto 0 -5px;width:10px;display:grid;place-items:center;cursor:col-resize;touch-action:none;user-select:none}
+.pane-divider::after{content:"";width:3px;height:38px;border-radius:3px;background:var(--muted)}
+.pane-divider:hover::after,.pane-divider:active::after,.pane-divider:focus-visible::after{width:5px;background:var(--green)}
+.pane-divider:focus-visible{outline:2px solid var(--green);outline-offset:-2px}
+.with-notes .reader-tools{flex-wrap:wrap}
 .navigation{width:225px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--line);background:#f9f7ed}
 .side-heading,.thread-title{height:57px;padding:0 14px 0 17px;display:flex;align-items:center;justify-content:space-between;flex:none}
 .side-heading h2,.thread-title h2{font-size:14px;font-weight:650}
@@ -93,7 +100,7 @@ button.primary:hover:not(:disabled){background:#214c37}
 .recent-welcome h2{font-size:13px;color:var(--muted);padding:0 8px 6px}
 .recent-welcome button{display:flex;align-items:center;gap:9px;width:100%;border-radius:6px;padding:9px;font-size:13px}
 .recent-welcome button span{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.thread-panel{width:320px;flex:none;background:#fbf9f0;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.thread-panel{flex:1;min-width:0;background:#fbf9f0;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .thread-title{border-bottom:1px solid var(--line)}
 .thread-title>div{display:flex;align-items:center;gap:8px;color:#284d38}
 .detached-notice{margin:10px}
@@ -120,8 +127,8 @@ button.primary:hover:not(:disabled){background:#214c37}
 .translation>div{display:flex;align-items:center;gap:6px}
 .translation .icon{margin-left:auto}
 .translation p{max-height:115px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#252a22}
-@media(max-width:1100px){.navigation{width:184px}.thread-panel{width:285px}.right-label{display:none}}
-@media(max-width:900px){.top-actions .action:not(.primary) span{display:none}.navigation{width:150px}.thread-panel{width:245px}.reader-tools{padding:0 5px}.reading-area{padding-inline:12px}.reader-label{font-size:11px}.pdf-tools{gap:0}.pdf-tools .icon{width:25px}}
+@media(max-width:1100px){.navigation{width:184px}.right-label{display:none}}
+@media(max-width:900px){.top-actions .action:not(.primary) span{display:none}.navigation{width:150px}.reader-tools{padding:0 5px}.reading-area{padding-inline:12px}.reader-label{font-size:11px}.pdf-tools{gap:0}.pdf-tools .icon{width:25px}}
 .reading-area:has(.pdf-document){overflow-anchor:none}
 .pdf-document{position:relative;overflow:clip;overflow-clip-margin:4px}
 .pdf-slot{position:absolute;inset-inline:0;margin-inline:auto}
@@ -203,13 +210,12 @@ button.primary:hover:not(:disabled){background:#214c37}
 .edit-note textarea{display:block;width:100%;min-height:66px;resize:vertical;margin-bottom:5px}
 .found-message .bubble{outline:2px solid var(--green);outline-offset:2px}
 
-.study-workspace>.main,.study-workspace>.study-notebook{flex:1;min-width:0}
 .study-workspace .reading-area{padding:6px 2px 38px 5px}
 .study-workspace .reader-tools{padding-inline:6px;flex-wrap:wrap;gap:3px}
 .study-workspace .reader-label>span{display:none}
 .study-workspace .reader-tools,.study-workspace .study-title{min-height:48px}
 .reader-actions [aria-pressed="true"]{background:var(--soft);color:var(--green)}
-.study-notebook{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:var(--paper)}
+.study-notebook{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--line);background:var(--paper)}
 .study-title,.study-tools,.study-footer{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:4px 7px;border-bottom:1px solid var(--line)}
 .study-title strong{flex:1;min-width:65px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .study-title .action,.study-tools .action{padding-inline:6px}
