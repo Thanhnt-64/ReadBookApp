@@ -1,7 +1,7 @@
 import { getDocument, GlobalWorkerOptions, TextLayer, type PDFPageProxy } from 'pdfjs-dist'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import 'pdfjs-dist/web/pdf_viewer.css'
-import { palette, tint } from './ink.js'
+import { tint } from './ink.js'
 import type { Anchor, Rect, Thread } from './types'
 
 GlobalWorkerOptions.workerSrc = worker
@@ -42,15 +42,17 @@ export function toPdfRect(rect: DOMRect, parent: DOMRect, viewport: ReturnType<P
     Math.max(corners[0][0], corners[1][0]), Math.max(corners[0][1], corners[1][1])]
 }
 
-export function showInk(canvas: HTMLCanvasElement, draw: ReturnType<typeof drawPage>, threads: Thread[]) {
-  const overlay: {rect: Rect; thread: Thread}[] = []
-  const boxes = threads.flatMap(thread => (thread.anchor.rects ?? []).map(rect => {
+export function showInk(draw: ReturnType<typeof drawPage>, threads: Thread[], original?:ImageData) {
+  const overlay = threads.flatMap(thread => (thread.anchor.rects ?? []).map(rect => {
     const [x1,y1,x2,y2] = draw.viewport.convertToViewportRectangle(rect)
     const bounds: Rect = [Math.min(x1,x2),Math.min(y1,y2),Math.max(x1,x2),Math.max(y1,y2)]
-    overlay.push({rect: bounds, thread})
-    return {rect:bounds, color:palette[thread.anchor.color]}
+    return {rect:bounds, thread}
   }))
-  if (boxes.length) draw.context.putImageData(tint(draw.context.getImageData(0,0,canvas.width,canvas.height), boxes,draw.ratio),0,0)
+  if (overlay.length) {
+    const {canvas}=draw.context
+    const source=original ?? draw.context.getImageData(0,0,canvas.width,canvas.height)
+    draw.context.putImageData(tint(source,overlay.map(item=>item.rect),draw.ratio),0,0)
+  } else if (original) draw.context.putImageData(original,0,0)
   return overlay
 }
 

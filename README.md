@@ -25,9 +25,9 @@ Electron Builder tạo bộ cài NSIS trong `release`. Theo mặc định công 
 ## Đọc và ghi chú
 
 - Chọn **PDF** để mở từng tài liệu PDF. Chọn **Markdown** rồi **Mở thư mục** để duyệt cây thư mục và mở từng tệp .md, hoặc dùng **Mở tệp** để đọc một tệp riêng. **Tệp gần đây** mở lại bản đã đọc. PDF cuộn dọc liên tục qua các trang. Có thể nhảy trang bằng nút chuyển trang, mục lục từ bookmark hoặc ảnh thu nhỏ ở tab **Trang**. Markdown dùng heading, cuộn liên tục.
-- Bôi đen chữ rồi chọn **Ghi chú**. Gửi nội dung đầu tiên để lưu luồng và đổi màu chữ. Bấm lại vào nét chữ vàng hổ phách hoặc xanh lá để mở luồng. **Trả lời** bên dưới một tin nhắn để lưu quan hệ với tin nhắn đó. Nút hình ảnh nhận PNG, JPEG hoặc WebP tối đa 10 MiB.
+- Bôi đen chữ rồi chọn **Ghi chú**. Gửi nội dung đầu tiên để lưu luồng. PDF dùng chữ xanh lá đậm và tô nền xanh nhạt khi khó tách nét chữ hoặc nền thiếu tương phản. Markdown dùng chữ xanh lá và vàng hổ phách. Bấm đoạn đã đánh dấu để mở luồng. **Trả lời** bên dưới một tin nhắn để lưu quan hệ với tin nhắn đó. Nút hình ảnh nhận PNG, JPEG hoặc WebP tối đa 10 MiB.
 - Bấm biểu tượng **Tất cả ghi chú** trên thanh trên cùng để xem các luồng đã lưu của sách hiện tại. Chọn một mục để mở luồng và chuyển đến đoạn đã đánh dấu. Luồng chưa gắn vị trí vẫn mở được từ danh sách.
-- Chọn **Xóa** dưới tin nhắn rồi xác nhận. Ảnh của tin nhắn bị xóa cùng tin nhắn, còn các câu trả lời vẫn ở trong luồng. Nếu xóa tin nhắn cuối, luồng và màu chữ của đoạn cũng được gỡ.
+- Chọn **Xóa** dưới tin nhắn rồi xác nhận. Ảnh của tin nhắn bị xóa cùng tin nhắn, còn các câu trả lời vẫn ở trong luồng. Nếu xóa tin nhắn cuối, luồng và dấu màu trên đoạn cũng được gỡ.
 - Trang PDF thiếu lớp chữ vẫn hiển thị bình thường. Margin báo khi các thao tác theo đoạn cần OCR.
 - Margin lưu trang, zoom và vị trí cuộn. Khi mở PDF, trang đang đọc được ưu tiên cùng các trang lân cận. Kích thước trang được đọc dần và lưu cục bộ theo SHA-256, nên cache vẫn dùng được khi đổi tên tệp. Khi chọn một ghi chú ở xa, trang của ghi chú được nạp trực tiếp. Với Markdown, ứng dụng lưu thêm vị trí ký tự gần đầu vùng đọc để khôi phục khi cách xuống dòng thay đổi.
 
@@ -93,7 +93,7 @@ Dữ liệu mặc định nằm trong thư mục Electron `userData` (thường 
 - `src/pdf.ts` dựng canvas PDF.js và lớp chọn chữ. Đoạn PDF lưu số trang và nhiều vùng theo tọa độ trang. Bản thử `prototype.html` dùng cùng mô-đun để kiểm tra hai câu sát nhau, xuống dòng, zoom và tải lại.
 - `src/reader.tsx` dùng react-markdown và remark-gfm. Đoạn Markdown lưu offset UTF-16 của luồng node chữ đã render, sau đó hiển thị màu chữ bằng CSS Custom Highlight. Offset độc lập với chiều rộng cửa sổ.
 - `electron/main.cjs`, `preload.cjs` và `store.cjs` xử lý truy cập tệp, IPC, SQLite và chuyển gói. Renderer được cách ly, dùng sandbox Electron và API preload giới hạn.
-- Chọn chữ PDF trong một trang. Đổi màu PDF hiện xử lý pixel nét tối trung tính bên trong các hình chữ nhật của từng phần text đã chọn. Với chữ màu trong PDF gốc, chữ xoay, ligature hoặc đồ họa tối chồng vùng chữ, màu có thể thiếu hoặc chạm phần nét lân cận. Kết quả đã được kiểm chứng trên PDF chữ đen với hai câu sát nhau và một câu xuống dòng.
+- Chọn chữ PDF trong một trang. Margin ước lượng nét chữ theo độ chênh màu với nền trong từng vùng chọn. Nền phức tạp hoặc thiếu tương phản dùng một lớp xanh nhạt. Độ chính xác phụ thuộc vào vùng chọn do PDF.js cung cấp, đặc biệt với chữ xoay, ligature hoặc đồ họa chồng chữ. Đã kiểm chứng với PDF mẫu có chữ xám xanh và chữ đen, hai câu sát nhau và một câu xuống dòng.
 - Tệp PDF scan cần OCR ngoài ứng dụng để tạo lớp chữ. Markdown bỏ HTML thô và tài nguyên ngoài để giữ luồng đọc offline. Giới hạn tệp tài liệu 200 MiB, ảnh 10 MiB và tổng dữ liệu gói 100 MiB.
 - Bản đầu có một hồ sơ cục bộ. Ngôn ngữ giao diện là tiếng Việt.
 

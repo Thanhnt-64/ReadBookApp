@@ -27,5 +27,5 @@ const anchors:Anchor[] = saved ? JSON.parse(saved) : [
 ]
 localStorage.setItem(key,JSON.stringify(anchors))
 const threads:Thread[] = anchors.map((anchor,index)=>({anchor,id:String(index),anchorId:String(index),messages:[]}))
-showInk(canvas,draw,threads)
+showInk(draw,threads)
 document.body.dataset.ready = 'true'

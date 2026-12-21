@@ -184,8 +184,7 @@ function PdfReader({pdf,number,zoom,onMeasure,threads,capture,activate}:{pdf:PDF
   },[pdf,number,zoom,density])
   useLayoutEffect(()=>{
     if (!page || !drawing.current || !original.current) return
-    drawing.current.context.putImageData(original.current,0,0)
-    setLinks(showInk(canvas.current!,drawing.current,threads.filter(t=>!t.anchor.detached&&t.anchor.page===number)))
+    setLinks(showInk(drawing.current,threads.filter(t=>!t.anchor.detached&&t.anchor.page===number),original.current))
   },[page,threads,number])
   useCapture(layer,range=>pdfAnchor(range,root.current!,page!,zoom),capture,Boolean(page&&hasText))
   return <div className="pdf-stack">

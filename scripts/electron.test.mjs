@@ -92,18 +92,30 @@ async function clickInk(which) {
   await page.locator('.thread-panel').waitFor()
 }
 async function assertInk() {
-  const counts=await page.locator('[data-pdf-page="1"] .pdf-paper canvas').evaluate(canvas=>{
-    const {data}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)
-    const counts=[0,0,0]
+  const colors=await page.locator('[data-pdf-page="1"] .pdf-paper').evaluate(paper=>{
+    const canvas=paper.querySelector('canvas')
+    const {data,width}=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)
+    const scale=width/parseFloat(canvas.style.width)
+    const passages=[...paper.querySelectorAll('.pdf-thread-buttons button')].map(button=>{
+      const {left,top,width,height}=button.style
+      const x0=Math.ceil(parseFloat(left)*scale)
+      const y0=Math.ceil(parseFloat(top)*scale)
+      const x1=Math.floor((parseFloat(left)+parseFloat(width))*scale)
+      const y1=Math.floor((parseFloat(top)+parseFloat(height))*scale)
+      return {x0,y0,x1,y1,green:0}
+    })
+    let black=0
     for(let i=0;i<data.length;i+=4) {
       const r=data[i],g=data[i+1],b=data[i+2]
-      if(r===8&&g===92&&b===12)counts[0]++
-      if(r===170&&g===101&&b===0)counts[1]++
-      if(!r&&!g&&!b)counts[2]++
+      if(r===8&&g===92&&b===12) {
+        const x=i/4%width,y=Math.floor(i/4/width)
+        for(const region of passages) if(x>=region.x0&&x<region.x1&&y>=region.y0&&y<region.y1) region.green++
+      }
+      if(!r&&!g&&!b) black++
     }
-    return counts
+    return {green:passages.map(region=>region.green),black}
   })
-  assert(counts.every(count=>count>100),JSON.stringify(counts))
+  assert(colors.green.length===2 && colors.green.every(count=>count>50) && colors.black>100,JSON.stringify(colors))
 }
 function longPdf(count) {
   const groupSize=100
@@ -704,7 +716,7 @@ try {
   await choose(wrongName)
   await notebook.getByRole('button',{name:'Nhập Word'}).click()
   await notebook.getByText('Tên vở phải là reading_bt.docx.',{exact:true}).waitFor()
-  console.log('PASS Electron: study notebook and Word round trip, navigation, search, bookmarks and note editing, responsive Markdown tables, theme and Markdown zoom persistence, reading modes, Markdown folder tree, internal links, headings and Back, note index and jumps in PDF/Markdown, continuous PDF scrolling and restoration, note deletion and attachment cleanup, outline, thumbnails, translation pending/success/error, both PDF colors/clicks, reply/image, zoom/restart, transfer and duplicate import, automatic and manual edition reattachment, scan warning and Markdown resize.')
+  console.log('PASS Electron: study notebook and Word round trip, navigation, search, bookmarks and note editing, responsive Markdown tables, theme and Markdown zoom persistence, reading modes, Markdown folder tree, internal links, headings and Back, note index and jumps in PDF/Markdown, continuous PDF scrolling and restoration, note deletion and attachment cleanup, outline, thumbnails, translation pending/success/error, gray and black PDF text recolored green and clickable, reply/image, zoom/restart, transfer and duplicate import, automatic and manual edition reattachment, scan warning and Markdown resize.')
 } finally {
   await app?.close().catch(()=>{})
   await new Promise(resolve=>server.close(resolve))
